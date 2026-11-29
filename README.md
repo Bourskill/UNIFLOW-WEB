@@ -10,6 +10,8 @@ mismo lienzo) y trazabilidad por pieza para poder reimprimir una sola sin rehace
 programa/
   backend/    Node + Express — dominio, motor de calibración/nesting, generación de PDF (pdf-lib)
   frontend/   React + Vite + react-konva — vista previa interactiva del nesting
+calendario/   Proyecto aparte: calendario para el celular con los meses sueltos sobre un lienzo
+              (PWA sin build; ver calendario/README.md)
 ```
 
 ## Correrlo en local
