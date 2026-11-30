@@ -9,8 +9,9 @@ const tallasDe = (p) => (p && !p.tallaUnica ? Object.keys(p.dimensionesPorTalla 
 // pasan a ser parte de la prenda (un tapacuellos, un bolsillo...), con su
 // nombre como rol. Es lo mismo que Editar prenda en la Biblioteca: vale para
 // TODAS las producciones que usan esa prenda (se avisa cuáles).
-export function AgregarPiezaAPrenda({ grupo, piezas, otrasProducciones, onAgregar }) {
-  const [abierto, setAbierto] = useState(false);
+// Con onCerrar, arranca abierto (lo abre otro botón) y al cerrar avisa.
+export function AgregarPiezaAPrenda({ grupo, piezas, otrasProducciones, onAgregar, onCerrar }) {
+  const [abierto, setAbierto] = useState(!!onCerrar);
   const [busqueda, setBusqueda] = useState('');
   const [elegidas, setElegidas] = useState([]);
   const [guardando, setGuardando] = useState(false);
@@ -29,7 +30,7 @@ export function AgregarPiezaAPrenda({ grupo, piezas, otrasProducciones, onAgrega
     .filter((p) => !q || p.nombre.toLowerCase().includes(q) || (agrupacionDe(p) || '').toLowerCase().includes(q))
     .slice(0, 80);
 
-  function cerrar() { setAbierto(false); setElegidas([]); setBusqueda(''); setError(null); }
+  function cerrar() { setAbierto(false); setElegidas([]); setBusqueda(''); setError(null); onCerrar?.(); }
   async function agregar() {
     setGuardando(true);
     setError(null);

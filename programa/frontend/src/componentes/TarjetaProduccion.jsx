@@ -13,7 +13,7 @@ import { gruposDeProduccion } from '../utilidades/moldesDeProduccion.js';
 
 const MAX_PIEZAS = 4;
 
-function tallaDeMuestra(pieza) {
+export function tallaDeMuestra(pieza) {
   const tallas = ordenarTallasNatural(Object.keys(pieza?.dimensionesPorTalla || {}));
   if (tallas.length === 0) return null;
   return tallas.find((t) => t.toUpperCase() === 'L') || tallas[Math.floor((tallas.length - 1) / 2)];
@@ -52,7 +52,7 @@ export function piezasDeProduccion(produccion, grupos, piezas, disenos) {
   return salida;
 }
 
-function MiniPieza({ geo, imagen, fondo }) {
+export function MiniPieza({ geo, imagen, fondo }) {
   const id = 'mini-' + useId().replace(/[^a-zA-Z0-9]/g, '');
   const W = geo.pieza.ancho_cm, H = geo.pieza.alto_cm;
   const puntos = geo.vertices.map((v) => v.x + ',' + v.y).join(' ');

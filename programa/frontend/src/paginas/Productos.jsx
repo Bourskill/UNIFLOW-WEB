@@ -18,7 +18,7 @@ import {
 import { obtener, confirmarGuardado, borrarRegistro } from '../datos/index.js';
 import { conjuntoDeZona, importarConjunto } from '../utilidades/conjuntosZonas.js';
 import { ordenarTallasNatural } from '../constantes.js';
-import { Boton, Campo, Input, InputMultilinea, Select, Tarjeta, Chip, Aviso, Ayuda, ErrorCarga } from '../componentes/ui.jsx';
+import { Boton, Campo, Input, InputMultilinea, Select, Tarjeta, Aviso, Ayuda, ErrorCarga } from '../componentes/ui.jsx';
 import { InputNumero } from '../componentes/InputNumero.jsx';
 import { textoDeTalla, COLOR_TALLA } from '../utilidades/capsulaTalla.js';
 import { contornosDeZona } from '../utilidades/contornosTexto.js';
@@ -28,11 +28,11 @@ import { PanelHeredarPrenda } from '../componentes/PanelHeredarPrenda.jsx';
 import { AgregarPiezaAPrenda } from '../componentes/AgregarPiezaAPrenda.jsx';
 import { PanelDock } from '../componentes/PanelDock.jsx';
 import { PanelTexto } from '../componentes/PanelTexto.jsx';
-import { PanelAjusteArte } from '../componentes/PanelAjusteArte.jsx';
+import { PanelAjusteArte, SeccionCalce } from '../componentes/PanelAjusteArte.jsx';
 import { PanelFondo } from '../componentes/PanelFondo.jsx';
 import { PanelLadoPar } from '../componentes/PanelLadoPar.jsx';
 import { espejarGeometriaPorTalla, claveDelOtroLado } from '../utilidades/espejoPieza.js';
-import { TarjetaProduccion } from '../componentes/TarjetaProduccion.jsx';
+import { TarjetaProduccion, MiniPieza } from '../componentes/TarjetaProduccion.jsx';
 import { ordenarPorReciente } from '../utilidades/producciones.js';
 
 // Diseño muestra solo las producciones más recientes; todas están en
@@ -44,7 +44,10 @@ import {
 } from '../utilidades/borradorDiseno.js';
 import { LienzoAnclaje, COLOR, candidatosDe } from '../componentes/LienzoAnclaje.jsx';
 import { rolLibre } from '../componentes/FormularioPrenda.jsx';
-import { PanelConjuntos } from '../componentes/PanelConjuntos.jsx';
+import { PanelPrendas } from '../componentes/PanelPrendas.jsx';
+import { Icono } from '../componentes/Icono.jsx';
+import { conjuntosDe, tallasDeGrupos } from '../utilidades/conjuntos.js';
+import { fondoActivo } from '../utilidades/fondoPieza.js';
 import { SelectorColor } from '../componentes/SelectorColor.jsx';
 import { pedirTexto } from '../componentes/pedirTexto.jsx';
 import { gruposConMoldes } from '../utilidades/moldesDeProduccion.js';
@@ -388,7 +391,7 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
       const nombreG = grupos.find((g) => g.id === id)?.nombre || 'esa prenda';
       if ((deEsa > 0 || Object.keys(disenoSeleccionado?.imagenesPorPieza || {}).some((k) => traducir(k) === null)) &&
           !window.confirm('Sacar «' + nombreG + '» quita sus ' + deEsa + ' zona(s) y su diseño. Lo de las demás prendas queda igual. ¿Seguir?')) {
-        return;
+        return false;
       }
     }
     setGrupoIds(despues);
@@ -401,7 +404,7 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
     // El diseño, con sus imágenes y ajustes bajo las claves nuevas. Si otra
     // producción usa el mismo diseño, no se le cambia: esta pasa a una copia.
     const diseno = disenoSeleccionado;
-    if (!diseno || despues.length === 0) { if (despues.length === 0) setDisenoId(''); return; }
+    if (!diseno || despues.length === 0) { if (despues.length === 0) setDisenoId(''); return true; }
     const cambios = { ...disenoTraducido(diseno, traducir), grupoIds: despues };
     try {
       const compartido = productos.some((p) => p.id !== editandoId && p.disenoId === diseno.id);
@@ -415,6 +418,7 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
     } catch (e) {
       setErrorDiseno('No se pudo pasar el diseño a las prendas nuevas: ' + e.message);
     }
+    return true;
   }
   const gruposDeIds = (ids) => ids.map((x) => grupos.find((g) => g.id === x)).filter(Boolean);
 
@@ -425,7 +429,19 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
     const pd = piezasDisponibles.find((x) => x.clave === clave);
     return pd ? pd.rol + (gruposSeleccionados.length > 1 ? ' · ' + pd.grupoNombre : '') : clave;
   }
-  async function heredarDePrenda(pares, conDiseno) {
+  async function heredarDePrenda(paresElegidos, conDiseno) {
+    // Una pieza en par cuyo otro lado lleva diseño propio en el origen (la
+    // manga izquierda con su logo): el destino también pasa a tenerlo, y su
+    // otro lado copia el del origen.
+    const pares = { ...paresElegidos };
+    const propiosNuevos = {};
+    for (const [destino, origen] of Object.entries(paresElegidos)) {
+      const pd = piezasDisponibles.find((x) => x.clave === destino);
+      if (!origen || !ladosPropios[origen] || !pd?.par || pd.ladoDe) continue;
+      if (!ladosPropios[destino]) propiosNuevos[destino] = true;
+      if (!pares[claveDelOtroLado(destino)]) pares[claveDelOtroLado(destino)] = claveDelOtroLado(origen);
+    }
+    if (Object.keys(propiosNuevos).length) setLadosPropios((prev) => ({ ...prev, ...propiosNuevos }));
     const { anclaje: nuevo, zonas } = copiarEnlazado(anclaje, pares);
     setAnclajeCrudo(nuevo);
     let piezasDiseno = 0;
@@ -526,6 +542,10 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
   // "⇋ Espejo": la pieza activa va en par (x2, ella y su espejo) y su otro
   // lado lleva el mismo diseño o uno propio -- sin crear piezas. Ver PanelLadoPar.
   const [espejando, setEspejando] = useState(false);
+  // Debajo del visor, una cosa a la vez: imagen, calce, fondo o corte.
+  const [pestana, setPestana] = useState('imagen');
+  // Miniaturas de las piezas: la forma de cada una en su talla (se calcula una vez).
+  const cacheGeoRef = useRef({ piezas: null, mapa: new Map() });
   useEffect(() => { setEspejando(false); }, [piezaActiva]);
 
   async function marcarParEnPrenda(grupoId, rol, par) {
@@ -1464,35 +1484,71 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
     return anclaje.anclas.filter((a) => a.pieza === rol).length + anclaje.zonas.filter((z) => z.pieza === rol).length;
   }
 
+  // ---- Lo que se ve (miniaturas, conjuntos) -------------------------------
+  // Miniatura de una pieza: su forma en la talla que se mira, con su imagen y su fondo.
+  if (cacheGeoRef.current.piezas !== piezas) cacheGeoRef.current = { piezas, mapa: new Map() };
+  function miniDe(pd) {
+    const pieza = piezaDeClave(pd.clave);
+    const talla = tallaTrabajoDe(pd.clave);
+    if (!pieza || !talla) return null;
+    const k = pieza.id + '|' + talla + '|' + (pd.ladoDe ? 'e' : '') + '|' + (moldes[pd.ladoDe || pd.clave] || '');
+    const mapa = cacheGeoRef.current.mapa;
+    if (!mapa.has(k)) mapa.set(k, geometriaParaAnclaje(pieza, talla));
+    const geo = mapa.get(k);
+    if (!geo) return null;
+    const vista = disenoSeleccionado?.vistasPorPieza?.[pd.clave] || disenoSeleccionado?.imagenesPorPieza?.[pd.clave] || null;
+    return { clave: pd.clave, geo, imagen: vista && !/\.pdf(\?|$)/i.test(vista) ? vista : null, fondo: fondoActivo(fondoEfectivoDe(pd.clave)) };
+  }
+  const miniaturasDe = (grupoId) => piezasDisponibles.filter((pd) => pd.grupoId === grupoId && !pd.ladoDe).map(miniDe).filter(Boolean);
+  const gruposParaTallas = [...gruposSeleccionados, ...grupos.filter((g) => !grupoIds.includes(g.id))];
+  const tallasDe = (ids) => tallasDeGrupos(ids, gruposParaTallas, piezas);
+  // Las piezas agrupadas como se piensan: por conjunto (adulto, niño...) o por prenda.
+  const conjuntosValidos = conjuntosDe({ grupoIds, conjuntos: conjuntosPrendas });
+  const gruposDePiezas = conjuntosValidos.length
+    ? [
+      ...conjuntosValidos.map((c) => ({ id: c.id, nombre: c.nombre || 'Conjunto', icono: 'persona', grupoIds: c.grupoIds })),
+      ...(() => {
+        const sueltas = grupoIds.filter((id) => !conjuntosValidos.some((c) => c.grupoIds.includes(id)));
+        return sueltas.length ? [{ id: '-', nombre: 'Sin conjunto', icono: 'aviso', grupoIds: sueltas, peligro: true }] : [];
+      })(),
+    ]
+    : gruposSeleccionados.map((g) => ({ id: g.id, nombre: namespacear ? g.nombre : null, icono: 'prenda', grupoIds: [g.id] }));
+  const pdActiva = piezasDisponibles.find((x) => x.clave === piezaActiva) || null;
+  const conImagen = !!disenoSeleccionado?.imagenesPorPieza?.[piezaActiva];
+  function cancelarModo() {
+    setModo(null);
+    setCalceDestinoId(null);
+    setConjuntoAImportar(null);
+    setCruzandoZonaId(null);
+    setRecolocarInfo(null);
+  }
+  const textoModo = {
+    zona: 'Hacé clic sobre la pieza donde va la zona nueva',
+    cruzar: 'Hacé clic en el segundo punto',
+    recolocar: 'Hacé clic en el punto al que se pega ' + (recolocarInfo?.eje === 'x' ? 'de costado' : 'de arriba abajo'),
+    importar: 'Hacé clic donde va «' + (conjuntoAImportar?.nombre || '') + '»',
+    calceArte: 'Hacé clic sobre el diseño, donde toca la costura',
+    calceDestino: 'Hacé clic en el piquete del molde donde tiene que caer',
+  }[modo];
+
   return (
     <div className="flex h-full min-h-0">
       {/* Panel izquierdo: todo el formulario, con SU PROPIO scroll -- el
           panel de zona/ancla (a la derecha, PanelDock) es un hermano flex de
           alto completo, no un bloque más de este flujo, así que crece o
-          encoge sin reacomodar nunca el lienzo (pedido explícito: "marea un
-          poco que el lienzo se mueva en base al panel de zona"). */}
+          encoge sin reacomodar nunca el lienzo. */}
       <div className="pagina flex min-w-0 flex-1 flex-col gap-6 overflow-y-auto p-8">
-      <div>
-        <h2 className="text-lg font-semibold">Producciones</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Cada producción es una prenda real, el diseño que lleva encima y dónde va cada nombre/número —
-          sobre el molde real de cada pieza. Se guarda sola mientras la armás, y la podés volver a abrir
-          y seguir editando cuando quieras.
-        </p>
-      </div>
 
       {!cargando && !errorCarga && productos.length > 0 && (
         <section className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-faint-foreground">
-              {productos.length > RECIENTES ? 'Recientes · ' + RECIENTES + ' de ' + productos.length : 'Producciones · ' + productos.length}
-            </h3>
-            {onVerTodas && (
+            <h2 className="text-lg font-semibold">Producciones</h2>
+            {onVerTodas && productos.length > RECIENTES && (
               <Boton type="button" variante="fantasma" tamano="sm" onClick={onVerTodas} title="Producción → Producciones: todas, y exportar por tallas">
-                Ver todas en Producción →
+                Ver las {productos.length} →
               </Boton>
             )}
-            <Boton type="button" variante="acento" tamano="sm" className="ml-auto" onClick={nuevaDesdeTarjetas}>+ Nueva producción</Boton>
+            <Boton type="button" variante="acento" tamano="sm" className="ml-auto gap-1" onClick={nuevaDesdeTarjetas}><Icono nombre="mas" size={14} /> Nueva producción</Boton>
           </div>
           <div className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-4">
             {produccionesRecientes.map((p) => (
@@ -1520,238 +1576,197 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
       ) : grupos.length === 0 ? (
         <p className="text-sm text-muted-foreground">Creá primero una prenda (Moldería → Biblioteca → + Nueva prenda).</p>
       ) : (
-        <Tarjeta as="form" onSubmit={guardar} className="flex scroll-mt-4 flex-col gap-4">
-          <div ref={editorRef} className="-mb-1 flex items-center gap-2">
-            <h3 className="text-sm font-semibold">
-              {editandoId ? 'Editando «' + (nombre.trim() || 'sin nombre') + '»' : 'Nueva producción'}
-            </h3>
+        <Tarjeta as="form" onSubmit={guardar} className="flex scroll-mt-4 flex-col gap-6">
+          {/* ===== Cabecera: el nombre grande y el guardado ===== */}
+          <div ref={editorRef} className="flex flex-wrap items-center gap-3">
+            <Icono nombre="lapiz" size={20} className="text-faint-foreground" />
+            <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre de la producción" aria-label="Nombre de la producción"
+              className="min-w-[200px] flex-1 rounded-lg border border-transparent bg-transparent px-2 py-1 text-xl font-semibold text-foreground outline-none placeholder:text-faint-foreground hover:border-border focus:border-primary" />
+            <div className="flex items-center gap-2">
+              <EstadoDeGuardado estado={estadoGuardado} sinGuardar={sinGuardar} autoguardable={autoguardable} guardadoEn={guardadoEn} esNuevo={!editandoId} />
+              <Boton variante="primario" type="submit" disabled={estadoGuardado === 'guardando'}>
+                {estadoGuardado === 'guardando' ? 'Guardando…' : 'Guardar'}
+              </Boton>
+              <MenuMas>
+                <button type="button" disabled={grupoIds.length === 0 || anclaje.zonas.length === 0} onClick={guardarComoPlantilla}
+                  title={anclaje.zonas.length === 0 ? 'Armá al menos una zona primero' : 'Guardar estas zonas para usarlas en otra producción'}
+                  className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-muted disabled:opacity-40">
+                  <Icono nombre="copiar" size={14} /> Guardar como plantilla
+                </button>
+                {editandoId && (
+                  <button type="button" onClick={nuevaDesdeTarjetas} className="flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm hover:bg-surface-muted">
+                    <Icono nombre="mas" size={14} /> Nueva producción
+                  </button>
+                )}
+              </MenuMas>
+            </div>
           </div>
           {borradorOfrecido && (
             <Aviso tono="info">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="flex-1">
-                  Quedaron cambios sin guardar de «{borradorOfrecido.nombre || 'producción sin nombre'}» ({borradorOfrecido.anclaje.zonas.length} zona(s),
-                  {' '}{haceCuanto(borradorOfrecido.en)}){borradorOfrecido.productoExiste ? '' : ', de una producción que todavía no estaba guardada'}.
+                  Quedaron cambios sin guardar de «{borradorOfrecido.nombre || 'producción sin nombre'}» ({haceCuanto(borradorOfrecido.en)}).
                 </span>
                 <Boton tamano="sm" variante="primario" type="button" onClick={recuperarBorrador}>Recuperar</Boton>
                 <Boton tamano="sm" variante="fantasma" type="button" onClick={descartarBorrador}>Descartar</Boton>
               </div>
             </Aviso>
           )}
-          <Campo etiqueta="Nombre de la producción" className="max-w-3xl">
-            <Input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Camiseta titular" />
-          </Campo>
 
-          <div className="max-w-3xl">
-            <div className="mb-2 flex items-center gap-2">
-              <span className="text-sm font-medium text-foreground">Prendas</span>
-              <Ayuda>
-                Un producto puede juntar varias prendas en un solo armado (ej. camiseta + short +
-                medias, como un kit). Elegí una para el caso de siempre, o varias para un kit --
-                las piezas de cada prenda quedan divididas más abajo, y las tallas disponibles son
-                las que tienen en común TODAS las prendas elegidas.
-              </Ayuda>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {grupos.map((g) => {
-                const activo = grupoIds.includes(g.id);
-                return (
-                  <label key={g.id} className="cursor-pointer">
-                    <input type="checkbox" className="peer sr-only" checked={activo} onChange={() => alternarGrupo(g.id)} />
-                    <Chip tono={activo ? 'activo' : 'neutro'}>{g.nombre}</Chip>
-                  </label>
-                );
-              })}
-            </div>
-            <PanelConjuntos prendas={grupos} enProduccion={grupoIds} conjuntos={conjuntosPrendas} onCambiar={setConjuntosPrendas}
-              onAgregarPrenda={(id) => { if (!grupoIds.includes(id)) alternarGrupo(id); }} />
-            {gruposSeleccionados.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {grupoIds.map((id) => grupos.find((g) => g.id === id)).filter(Boolean).map((g) => (
-                  <AgregarPiezaAPrenda key={g.id} grupo={g} piezas={piezas}
-                    otrasProducciones={productos.filter((p) => p.id !== editandoId && (p.grupoIds || (p.grupoId ? [p.grupoId] : [])).includes(g.id)).map((p) => p.nombre)}
-                    onAgregar={(ids) => agregarPiezasAPrenda(g.id, ids)} />
+          {/* ===== 1. Qué lleva: conjuntos y prendas, en dibujos ===== */}
+          <div className="flex flex-col gap-3">
+            <Paso numero={1} icono="prenda" titulo="Prendas" ayuda="Cada conjunto (adulto, niño…) es lo que lleva un jugador: en el pedido elegís su conjunto, su talla y su número." />
+            <PanelPrendas
+              grupos={grupos} grupoIds={grupoIds} piezas={piezas}
+              conjuntos={conjuntosPrendas} onCambiarConjuntos={setConjuntosPrendas}
+              onAlternarGrupo={alternarGrupo}
+              miniaturasDe={miniaturasDe} tallasDe={tallasDe}
+              onElegirPrenda={(id) => { const pd = piezasDisponibles.find((x) => x.grupoId === id); if (pd) { setPiezaActiva(pd.clave); setSeleccion(null); setModo(null); } }}
+              renderSumarPieza={(g, cerrar) => (
+                <AgregarPiezaAPrenda key={g.id} grupo={g} piezas={piezas} onCerrar={cerrar}
+                  otrasProducciones={productos.filter((p) => p.id !== editandoId && (p.grupoIds || (p.grupoId ? [p.grupoId] : [])).includes(g.id)).map((p) => p.nombre)}
+                  onAgregar={(ids) => agregarPiezasAPrenda(g.id, ids)} />
+              )}
+              heredar={conjuntosValidos.length > 1 ? (
+                <PanelHeredarPrenda que="conjunto" hayDiseno={!!disenoSeleccionado} onHeredar={heredarDePrenda}
+                  prendas={conjuntosValidos.map((c) => ({ id: c.id, nombre: c.nombre || 'Conjunto',
+                    piezas: piezasDisponibles.filter((pd) => c.grupoIds.includes(pd.grupoId)).map((pd) => ({ clave: pd.clave, rol: pd.rol })) }))} />
+              ) : gruposSeleccionados.length > 1 ? (
+                <PanelHeredarPrenda hayDiseno={!!disenoSeleccionado} onHeredar={heredarDePrenda}
+                  prendas={gruposSeleccionados.map((g) => ({ id: g.id, nombre: g.nombre,
+                    piezas: piezasDisponibles.filter((pd) => pd.grupoId === g.id).map((pd) => ({ clave: pd.clave, rol: pd.rol })) }))} />
+              ) : null}
+            />
+          </div>
+
+          {/* ===== 2. Las piezas, en dibujos: clic = verla en el visor ===== */}
+          {piezasDisponibles.length > 0 && (
+            <div className="flex flex-col gap-3">
+              <Paso numero={2} icono="pieza" titulo="Piezas" ayuda="Elegí una pieza para verla abajo. Arrastrá una imagen o un PDF sobre el visor para ponerle su diseño." />
+              <div className="flex flex-col gap-3">
+                {gruposDePiezas.map((gr) => (
+                  <div key={gr.id} className="flex flex-wrap items-start gap-3">
+                    {gr.nombre && (
+                      <span className={'flex w-24 flex-none items-center gap-1.5 pt-7 text-xs font-semibold ' + (gr.peligro ? 'text-danger' : 'text-muted-foreground')}>
+                        <Icono nombre={gr.icono} size={14} /> <span className="truncate" title={gr.nombre}>{gr.nombre}</span>
+                      </span>
+                    )}
+                    {piezasDisponibles.filter((pd) => gr.grupoIds.includes(pd.grupoId)).map((pd) => {
+                      const mini = miniDe(pd);
+                      const n = contarEnPieza(pd.clave);
+                      const activa = pd.clave === piezaActiva;
+                      return (
+                        <button key={gr.id + pd.clave} type="button" onClick={() => { setPiezaActiva(pd.clave); setSeleccion(null); setModo(null); }}
+                          title={pd.rol + (namespacear ? ' · ' + pd.grupoNombre : '')}
+                          className="group flex w-[76px] flex-col items-center gap-1">
+                          <span className={'relative flex h-[88px] w-[76px] items-center justify-center rounded-xl border p-1.5 transition-colors ' +
+                            (activa ? 'border-primary bg-primary-soft ring-2 ring-primary/40' : 'border-border bg-surface-muted group-hover:border-primary')}>
+                            {mini ? <MiniPieza geo={mini.geo} imagen={mini.imagen} fondo={mini.fondo} /> : <Icono nombre="pieza" size={24} className="text-faint-foreground" />}
+                            {n > 0 && (
+                              <span className="absolute -right-1.5 -top-1.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-primary-foreground"
+                                title={n + ' zonas y anclas'}>{n}</span>
+                            )}
+                            {pd.par && !pd.ladoDe && (
+                              <span className="absolute bottom-1 right-1 rounded bg-background/80 px-1 text-[10px] font-semibold text-muted-foreground"
+                                title={ladosPropios[pd.clave] ? 'Va en par: el otro lado lleva su propio diseño' : 'Va en par: se corta x2 con el mismo diseño'}>×2</span>
+                            )}
+                            {pd.ladoDe && (
+                              <span className="absolute left-1 top-1 rounded bg-background/80 p-0.5 text-muted-foreground" title="El otro lado"><Icono nombre="espejo" size={12} /></span>
+                            )}
+                            {moldes[pd.ladoDe || pd.clave] && (
+                              <span className="absolute bottom-1 left-1 rounded bg-primary/80 p-0.5 text-primary-foreground" title="Molde cambiado en esta producción"><Icono nombre="molde" size={10} /></span>
+                            )}
+                          </span>
+                          <span className={'line-clamp-2 w-full text-center text-[10px] leading-tight ' + (activa ? 'font-semibold text-primary' : 'text-muted-foreground')}>
+                            {pd.ladoDe ? pd.rolOriginal : pd.rol}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 ))}
               </div>
-            )}
-            <PanelHeredarPrenda hayDiseno={!!disenoSeleccionado} onHeredar={heredarDePrenda}
-              prendas={gruposSeleccionados.length > 1 ? gruposSeleccionados.map((g) => ({ id: g.id, nombre: g.nombre,
-                piezas: piezasDisponibles.filter((pd) => pd.grupoId === g.id).map((pd) => ({ clave: pd.clave, rol: pd.rol })) })) : []} />
-          </div>
+            </div>
+          )}
 
-          <div className="max-w-3xl">
-            <div className="mb-2 flex items-center gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-faint-foreground">Diseño</h3>
-              <Ayuda>
-                El diseño es el arte real de esta prenda: una imagen por pieza. Para ponerla,
-                arrastrá la imagen (PNG o JPG) o un PDF con vectores desde tu carpeta y soltala sobre el molde de la pieza
-                en el lienzo de abajo. Si el producto no tiene diseño, se crea uno solo. También
-                podés reusar un diseño ya cargado de estas mismas prendas. Sin diseño, la pieza
-                sale en blanco en la vista previa y el PDF.
-              </Ayuda>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Select className="max-w-xs" value={disenoId} onChange={(e) => setDisenoId(e.target.value)}>
-                <option value="">{disenosDeEstaCombinacion.length ? '— Sin diseño (o elegí uno) —' : '— Sin diseño —'}</option>
-                {disenosDeEstaCombinacion.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
-              </Select>
-              {disenoSeleccionado && (
-                <>
-                  <Input
-                    className="max-w-[240px]"
-                    value={nombreDiseno}
-                    onChange={(e) => setNombreDiseno(e.target.value)}
-                    onBlur={renombrarDiseno}
-                    onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
-                    aria-label="Nombre del diseño"
-                    title="Nombre del diseño (se guarda al salir del campo)"
-                  />
-                  <Boton variante="fantasma" tamano="sm" type="button" className="text-danger" onClick={eliminarDisenoActual}>Eliminar diseño</Boton>
-                </>
-              )}
-            </div>
-            <p className="mt-1.5 text-xs text-faint-foreground">
-              {disenoSeleccionado
-                ? 'Con imagen: ' + (Object.keys(disenoSeleccionado.imagenesPorPieza || {}).length
-                    ? piezasDisponibles.filter((pd) => disenoSeleccionado.imagenesPorPieza?.[pd.clave]).map((pd) => pd.rol).join(', ')
-                    : 'ninguna pieza todavía') + ' — arrastrá una imagen sobre el molde para sumar o cambiar la de esa pieza.'
-                : 'Arrastrá una imagen PNG o JPG, o un PDF vectorial, sobre el molde de abajo para ponerle diseño a esa pieza.'}
-            </p>
-            {grupoIds.length > 0 && (
-              <PanelFondo fondo={fondoVigente} onCambiar={(f) => cambiarFondo(GENERAL, f)} deshabilitado={creandoDisenoFondo} />
-            )}
-            {errorDiseno && <div className="mt-2"><Aviso tono="error">{errorDiseno}</Aviso></div>}
-          </div>
-
-          {/* ============ 1. PIEZA ============ */}
-          <div>
-            <div className="mb-2 flex items-center gap-2">
-              <h3 className="text-xs font-semibold uppercase tracking-wide text-faint-foreground"><span className="mr-1 text-primary">1</span>Pieza</h3>
-              <Ayuda>
-                No se guarda dónde está cada cosa: se guarda POR QUÉ está ahí. Pulsá «Zona» y hacé
-                clic sobre el molde: ahí nace la zona, pegada al piquete/vértice/borde más cercano.
-                Si ese punto se mueve en otra talla, la zona va detrás.
-              </Ayuda>
-            </div>
-            {/* Con más de una prenda combinada, las piezas quedan divididas
-                por prenda (encabezado chico con su nombre) -- pedido
-                explícito, para no mezclar roles de distintas prendas en una
-                sola fila sin distinción. */}
-            <div className="flex flex-col gap-2">
-              {gruposSeleccionados.map((g) => (
-                <div key={g.id} className="flex flex-wrap items-center gap-2">
-                  {namespacear && (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-faint-foreground">{g.nombre}</span>
-                  )}
-                  {piezasDisponibles.filter((pd) => pd.grupoId === g.id).map((pd) => {
-                    const clave = pd.clave;
-                    const n = contarEnPieza(clave);
-                    return (
-                      <button key={clave} type="button" onClick={() => { setPiezaActiva(clave); setSeleccion(null); setModo(null); }}
-                        className={'flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors ' +
-                          (clave === piezaActiva ? 'border-primary bg-primary-soft text-primary' : 'border-border bg-surface text-muted-foreground hover:border-primary')}>
-                        {disenoSeleccionado?.imagenesPorPieza?.[clave] && (
-                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" title="Tiene imagen de diseño" />
-                        )}
-                        {pd.ladoDe && <span aria-hidden="true">⇋</span>}
-                        {pd.rol}
-                        {moldes[pd.ladoDe || clave] && (
-                          <span className="rounded bg-primary/15 px-1 text-[10px] text-primary" title="Molde cambiado en esta producción">
-                            → {piezas.find((p) => p.id === moldes[pd.ladoDe || clave])?.nombre || 'otro molde'}
-                          </span>
-                        )}
-                        {pd.par && !pd.ladoDe && (
-                          <span className="rounded bg-surface-muted px-1 text-[10px] text-faint-foreground"
-                            title={ladosPropios[clave] ? 'Va en par: el otro lado lleva su propio diseño' : 'Va en par: se corta x2 con el mismo diseño'}>
-                            ×2
-                          </span>
-                        )}
-                        {n > 0 && <span className="rounded-full bg-primary/20 px-1.5 text-[10px]">{n}</span>}
-                      </button>
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
-          </div>
-
+          {/* ===== 3. El visor de la pieza ===== */}
           {piezaActiva && (
-            <div className="min-w-0">
-              {/* ============ 2. LIENZO ============ */}
-              <div className="mb-2 flex flex-wrap items-center gap-2">
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-faint-foreground"><span className="mr-1 text-primary">2</span>Lienzo</h3>
-                {piezaObj && (() => {
-                  // Nunca la clave cruda (puede traer el id de un grupo
-                  // namespaceado, grupoId::rol) -- siempre el rol legible,
-                  // con la prenda dueña adelante si hay más de una combinada.
-                  const pd = piezasDisponibles.find((x) => x.clave === piezaActiva);
-                  const etiqueta = pd ? (namespacear ? pd.grupoNombre + ' · ' + pd.rol : pd.rol) : piezaActiva;
-                  return (
-                    <span className="text-xs text-faint-foreground">
-                      {etiqueta} · {geoActiva ? (geoActiva.pieza.ancho_cm + ' × ' + geoActiva.pieza.alto_cm + ' cm') : ''}
-                    </span>
-                  );
-                })()}
-                <span className="text-xs text-faint-foreground">· molde de referencia:</span>
-                <Select className="max-w-[100px]" value={tallaTrabajo || ''}
-                  onChange={(e) => setTallaTrabajoPorRol((prev) => ({ ...prev, [piezaActiva]: e.target.value }))}>
-                  {tallasDePieza.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
-                </Select>
-                {(() => {
-                  // Cambiar el molde de esta pieza SOLO en esta producción (p. ej.
-                  // MANGA → MANGA LARGA): diseño, zonas y calce siguen siendo suyos.
-                  const pd = piezasDisponibles.find((x) => x.clave === piezaActiva);
-                  if (!pd || pd.ladoDe) return null;
-                  const original = grupos.find((g) => g.id === pd.grupoId)?.piezas.find((gp) => gp.rol === pd.rol)?.piezaId;
-                  const cambiado = !!moldes[pd.clave] && moldes[pd.clave] !== original;
-                  const nombreDe = (id) => piezas.find((p) => p.id === id)?.nombre || '(pieza borrada)';
-                  return (
-                    <>
-                      <span className="text-xs text-faint-foreground">· molde:</span>
-                      <Select className={'max-w-[220px] ' + (cambiado ? 'border-primary text-primary' : '')} value={pd.piezaId}
-                        title="Cambiar el molde de esta pieza solo en esta producción: el diseño, las zonas y el calce se quedan; las anclas se recalculan sobre el molde nuevo."
-                        onChange={(e) => {
-                          const id = e.target.value;
-                          // La talla de trabajo de la pieza vieja puede no existir en el molde nuevo.
-                          setTallaTrabajoPorRol((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
-                          setMoldes((prev) => {
-                            const r = { ...prev };
-                            if (id === original) delete r[pd.clave]; else r[pd.clave] = id;
-                            return r;
-                          });
-                        }}>
-                        {original && <option value={original}>{nombreDe(original)} (de la prenda)</option>}
-                        {[...piezas].filter((p) => p.id !== original).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)))
-                          .map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
-                      </Select>
-                      {cambiado && (
-                        <Boton variante="fantasma" tamano="sm" type="button" title="Volver al molde de la prenda"
-                          onClick={() => {
-                            setMoldes((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
-                            setTallaTrabajoPorRol((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
-                          }}>
-                          Volver al original
-                        </Boton>
-                      )}
-                    </>
-                  );
-                })()}
+            <div className="flex min-w-0 flex-col gap-2">
+              <Paso numero={3} icono="diseno" titulo={(pdActiva ? (pdActiva.ladoDe ? pdActiva.rolOriginal + ' · otro lado' : pdActiva.rol) : piezaActiva)}
+                detalle={(namespacear && pdActiva ? pdActiva.grupoNombre + ' · ' : '') + (geoActiva ? geoActiva.pieza.ancho_cm + ' × ' + geoActiva.pieza.alto_cm + ' cm' : '')} />
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Talla que se mira */}
+                <div className="flex flex-wrap items-center gap-1" title="Talla que se ve en el visor">
+                  <Icono nombre="regla" size={16} className="text-faint-foreground" />
+                  {tallasDePieza.length <= 12 ? tallasDePieza.map((t) => (
+                    <button key={t} type="button" onClick={() => setTallaTrabajoPorRol((prev) => ({ ...prev, [piezaActiva]: t }))}
+                      className={'min-w-8 rounded-md border px-1.5 py-0.5 text-xs font-medium ' + (t === tallaTrabajo ? 'border-primary bg-primary text-primary-foreground' : 'border-border text-muted-foreground hover:border-primary')}>
+                      {t.toUpperCase()}
+                    </button>
+                  )) : (
+                    <Select className="max-w-[100px]" value={tallaTrabajo || ''} aria-label="Talla que se ve"
+                      onChange={(e) => setTallaTrabajoPorRol((prev) => ({ ...prev, [piezaActiva]: e.target.value }))}>
+                      {tallasDePieza.map((t) => <option key={t} value={t}>{t.toUpperCase()}</option>)}
+                    </Select>
+                  )}
+                </div>
                 <div className="ml-auto flex flex-wrap items-center gap-1">
                   {piezaObj && (
-                    <Boton variante={espejando ? 'acento' : 'fantasma'} tamano="sm" type="button" onClick={() => setEspejando((v) => !v)}
-                      title="El otro lado de esta pieza (izquierda ↔ derecha): se corta x2, con el mismo diseño o uno propio, sin crear piezas nuevas.">
-                      {espejando ? 'Cerrar' : '⇋ Espejo'}
+                    <Boton variante={espejando ? 'acento' : 'fantasma'} tamano="sm" type="button" className="gap-1.5" onClick={() => setEspejando((v) => !v)}
+                      title="El otro lado de esta pieza (izquierda ↔ derecha): se corta x2, con el mismo diseño o uno propio">
+                      <Icono nombre="espejo" size={14} /> Otro lado
                     </Boton>
                   )}
-                  {disenoSeleccionado?.imagenesPorPieza?.[piezaActiva] && (
-                    <Boton variante="fantasma" tamano="sm" type="button" onClick={() => quitarImagenDePieza(piezaActiva)}>
-                      Quitar imagen de esta pieza
+                  {(() => {
+                    // Cambiar el molde de esta pieza SOLO en esta producción (p. ej.
+                    // MANGA → MANGA LARGA): diseño, zonas y calce siguen siendo suyos.
+                    const pd = pdActiva;
+                    if (!pd || pd.ladoDe) return null;
+                    const original = grupos.find((g) => g.id === pd.grupoId)?.piezas.find((gp) => gp.rol === pd.rol)?.piezaId;
+                    const cambiado = !!moldes[pd.clave] && moldes[pd.clave] !== original;
+                    const nombreDe = (id) => piezas.find((p) => p.id === id)?.nombre || '(pieza borrada)';
+                    return (
+                      <MenuMas icono="molde" etiqueta={cambiado ? nombreDe(pd.piezaId) : 'Molde'} resaltado={cambiado}
+                        titulo="Cambiar el molde de esta pieza solo en esta producción (el diseño y las zonas se quedan)">
+                        <div className="flex w-64 flex-col gap-2 p-2">
+                          <Select className={cambiado ? 'border-primary text-primary' : ''} value={pd.piezaId} aria-label="Molde de esta pieza"
+                            onChange={(e) => {
+                              const id = e.target.value;
+                              // La talla de trabajo de la pieza vieja puede no existir en el molde nuevo.
+                              setTallaTrabajoPorRol((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
+                              setMoldes((prev) => {
+                                const r = { ...prev };
+                                if (id === original) delete r[pd.clave]; else r[pd.clave] = id;
+                                return r;
+                              });
+                            }}>
+                            {original && <option value={original}>{nombreDe(original)} (de la prenda)</option>}
+                            {[...piezas].filter((p) => p.id !== original).sort((a, b) => String(a.nombre).localeCompare(String(b.nombre)))
+                              .map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
+                          </Select>
+                          {cambiado && (
+                            <Boton variante="fantasma" tamano="sm" type="button" className="gap-1"
+                              onClick={() => {
+                                setMoldes((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
+                                setTallaTrabajoPorRol((prev) => { const r = { ...prev }; delete r[pd.clave]; return r; });
+                              }}>
+                              <Icono nombre="reset" size={14} /> Volver al de la prenda
+                            </Boton>
+                          )}
+                        </div>
+                      </MenuMas>
+                    );
+                  })()}
+                  {conImagen && (
+                    <Boton variante="fantasma" tamano="sm" type="button" className="gap-1.5 text-danger" onClick={() => quitarImagenDePieza(piezaActiva)} title="Quitar la imagen de esta pieza">
+                      <Icono nombre="basura" size={14} /> Imagen
                     </Boton>
                   )}
                 </div>
               </div>
               {espejando && piezaObj && (() => {
-                const actual = piezasDisponibles.find((x) => x.clave === piezaActiva);
+                const actual = pdActiva;
                 // Desde el otro lado, el panel habla de la pieza original.
                 const pd = actual?.ladoDe ? piezasDisponibles.find((x) => x.clave === actual.ladoDe) : actual;
                 const original = pd && piezas.find((p) => p.id === pd.piezaId);
@@ -1769,15 +1784,24 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
                 );
               })()}
 
-              <div className="mb-2 flex flex-wrap items-center gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
                 {[['piquetes', '#f5a623'], ['extremos', '#4ade80'], ['bordes', '#6b7389'], ['vertices', '#6b7389'], ['zonas', COLOR.zona]].map(([campo, color]) => (
                   <button key={campo} type="button" onClick={() => setLeyenda((prev) => ({ ...prev, [campo]: !prev[campo] }))}
+                    title={(leyenda[campo] ? 'Ocultar ' : 'Mostrar ') + campo}
                     className={'flex items-center gap-1.5 ' + (leyenda[campo] ? 'text-foreground' : 'text-faint-foreground opacity-50')}>
                     <span className="h-2 w-2 rounded-full" style={{ background: color }} />
                     {campo === 'zonas' ? 'zona' : campo}
                   </button>
                 ))}
               </div>
+
+              {modo && textoModo && (
+                <div className="flex items-center gap-2 rounded-lg border border-primary/50 bg-primary-soft px-3 py-2 text-sm text-primary" role="status">
+                  <Icono nombre="pin" size={16} />
+                  <span className="flex-1">{textoModo}</span>
+                  <button type="button" onClick={cancelarModo} className="rounded px-2 py-0.5 text-xs font-medium hover:bg-primary/15">Cancelar</button>
+                </div>
+              )}
 
               <LienzoAnclaje
                 geo={geoActiva}
@@ -1798,24 +1822,87 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
                 subiendoImagen={subiendoImagen}
                 idVista={piezaActiva}
                 ajusteArte={ajusteConCalce(piezaActiva, ajustesPorClave, calceResuelto)}
-                editandoArte={editandoArte && !!disenoSeleccionado?.imagenesPorPieza?.[piezaActiva] && !puntosCalceDe(piezaActiva).some((p) => p.destino)}
-                puntosCalce={disenoSeleccionado?.imagenesPorPieza?.[piezaActiva] ? puntosCalceDe(piezaActiva).map((p) => ({
+                editandoArte={editandoArte && conImagen && !puntosCalceDe(piezaActiva).some((p) => p.destino)}
+                puntosCalce={conImagen ? puntosCalceDe(piezaActiva).map((p) => ({
                   ...p, enMolde: p.destino ? calceResuelto[idAnclaDeCalce(piezaActiva, p)] || null : null, activo: p.id === calceDestinoId,
                 })) : []}
                 onMarcarEnArte={marcarCalceEnArte}
                 onMoverArte={(dx, dy) => moverArte(piezaActiva, dx, dy)}
                 fondo={fondoEfectivoDe(piezaActiva)}
               />
-              {disenoSeleccionado?.imagenesPorPieza?.[piezaActiva] && (
-                <PanelAjusteArte
-                  ajuste={ajusteArteDe(piezaActiva)}
-                  // Para "misma escala que": las otras piezas con diseño.
-                  otrasPiezas={piezasDisponibles.filter((pd) => pd.clave !== piezaActiva && disenoSeleccionado?.imagenesPorPieza?.[pd.clave])
-                    .map((pd) => ({ clave: pd.clave, nombre: pd.rol + (gruposSeleccionados.length > 1 ? ' · ' + pd.grupoNombre : '') }))}
-                  onCambiar={(a) => cambiarAjusteArte(piezaActiva, a)}
-                  editando={editandoArte}
-                  onEditando={setEditandoArte}
-                  calce={{
+
+              {(() => {
+                const ciclos = Math.max((resuelto?.errores.length || 0) - (resuelto?.sinResolver.length || 0), 0);
+                const erroresPieza = resuelto ? resuelto.errores.slice(0, ciclos) : [];
+                (resuelto?.sinResolver || []).forEach((s, i) => { if (s.pieza === piezaActiva) erroresPieza.push(resuelto.errores[ciclos + i]); });
+                return erroresPieza.length + (resuelto?.avisos || []).length > 0 && (
+                  <div className="flex flex-col gap-2">
+                    {erroresPieza.map((e, i) => <Aviso key={'e' + i} tono="error">{e}</Aviso>)}
+                    {(resuelto?.avisos || []).slice(0, 6).map((a, i) => <Aviso key={'a' + i} tono="info">{a}</Aviso>)}
+                  </div>
+                );
+              })()}
+
+              {/* ===== Debajo del visor: una cosa a la vez, en pestañas ===== */}
+              <Pestanas
+                activa={pestana}
+                onCambiar={setPestana}
+                opciones={[
+                  ['imagen', 'diseno', 'Imagen', conImagen],
+                  ['calce', 'pin', 'Calce', conImagen && puntosCalceDe(piezaActiva).length > 0],
+                  ['fondo', 'paleta', 'Fondo', !!fondoActivo(fondoEfectivoDe(piezaActiva))],
+                  ['corte', 'tijera', 'Corte', bordeContraste.activo],
+                ]}
+              >
+                {pestana === 'imagen' && (
+                  <div className="flex flex-col gap-3">
+                    {conImagen ? (
+                      <PanelAjusteArte
+                        ajuste={ajusteArteDe(piezaActiva)}
+                        // Para "misma escala que": las otras piezas con diseño.
+                        otrasPiezas={piezasDisponibles.filter((pd) => pd.clave !== piezaActiva && disenoSeleccionado?.imagenesPorPieza?.[pd.clave])
+                          .map((pd) => ({ clave: pd.clave, nombre: pd.rol + (gruposSeleccionados.length > 1 ? ' · ' + pd.grupoNombre : '') }))}
+                        onCambiar={(a) => cambiarAjusteArte(piezaActiva, a)}
+                        editando={editandoArte}
+                        onEditando={setEditandoArte}
+                        calce={{ puntos: puntosCalceDe(piezaActiva) }}
+                      />
+                    ) : (
+                      <div className="flex items-center gap-3 rounded-xl border-2 border-dashed border-border px-4 py-5 text-sm text-muted-foreground">
+                        <Icono nombre="subir" size={26} className="text-primary" />
+                        <span>Arrastrá una imagen (PNG, JPG) o un PDF <b className="text-foreground">sobre la pieza</b></span>
+                      </div>
+                    )}
+                    <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3 text-xs">
+                      <span className="flex items-center gap-1.5 text-faint-foreground" title="El diseño guarda la imagen de cada pieza. Podés usar uno de otra producción con estas mismas prendas.">
+                        <Icono nombre="capas" size={14} /> Diseño
+                      </span>
+                      <Select className="h-8 max-w-xs" value={disenoId} onChange={(e) => setDisenoId(e.target.value)} aria-label="Diseño">
+                        <option value="">{disenosDeEstaCombinacion.length ? '— Sin diseño (o elegí uno) —' : '— Sin diseño —'}</option>
+                        {disenosDeEstaCombinacion.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}
+                      </Select>
+                      {disenoSeleccionado && (
+                        <>
+                          <Input
+                            className="h-8 max-w-[220px]"
+                            value={nombreDiseno}
+                            onChange={(e) => setNombreDiseno(e.target.value)}
+                            onBlur={renombrarDiseno}
+                            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }}
+                            aria-label="Nombre del diseño"
+                            title="Nombre del diseño (se guarda al salir del campo)"
+                          />
+                          <button type="button" onClick={eliminarDisenoActual} title="Eliminar este diseño" aria-label="Eliminar este diseño"
+                            className="flex h-8 w-8 items-center justify-center rounded-md text-faint-foreground hover:bg-danger-soft hover:text-danger">
+                            <Icono nombre="basura" size={14} />
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
+                {pestana === 'calce' && (conImagen ? (
+                  <SeccionCalce calce={{
                     puntos: puntosCalceDe(piezaActiva).map((p) => ({
                       ...p,
                       descripcion: p.destino ? describirReferencia(p.destino.x.ref) : null,
@@ -1826,137 +1913,70 @@ export function Productos({ recargarSenal, onCambio, plantillaParaUsar, onConsum
                     onMarcar: empezarCalce, onEnganchar: engancharCalce, onQuitar: quitarCalce,
                     onCambiarPunto: cambiarPuntoCalce, Medida: LineaMedida,
                     onCancelar: () => { setModo(null); setCalceDestinoId(null); },
-                  }}
-                />
-              )}
-              <PanelFondo
-                titulo="Fondo de esta pieza"
-                fondo={fondoPropioDe(piezaActiva)}
-                base={fondoVigente}
-                heredable
-                onCambiar={(f) => cambiarFondo(piezaActiva, f)}
-                deshabilitado={creandoDisenoFondo}
-              />
-              <p className="mt-1 text-xs text-faint-foreground">
-                {modo === 'zona' && 'Hacé clic sobre la pieza: ahí nace la zona, enganchada al rasgo más cercano.'}
-                {modo === 'cruzar' && 'Hacé clic en el segundo punto: entre los dos vas a poder elegir la esquina del cruce, o el punto medio.'}
-                {modo === 'recolocar' && 'Hacé clic en el punto al que querés pegar ' + (recolocarInfo?.eje === 'x' ? 'la posición horizontal' : 'la posición vertical') + '.'}
-                {modo === 'importar' && 'Hacé clic en el punto de la pieza donde va a quedar «' + (conjuntoAImportar?.nombre || '') + '»: su primera zona se pega ahí y las demás la siguen.'}
-                {modo === 'calceArte' && 'Hacé clic sobre el diseño, en el punto que tiene que tocar la costura' + (calceEspejo ? ' (se crea también su espejo del otro lado).' : '.')}
-                {modo === 'calceDestino' && 'Hacé clic en el punto del molde (piquete, extremo o vértice) donde tiene que caer el punto de calce ' + (calceDestinoId || '').replace('c', '') + '.'}
-                {!modo && 'Elegí «+ Nueva zona» (panel de la derecha) y hacé clic sobre la pieza para crear una.'}
-              </p>
-
-              {(() => {
-                const ciclos = Math.max((resuelto?.errores.length || 0) - (resuelto?.sinResolver.length || 0), 0);
-                const erroresPieza = resuelto ? resuelto.errores.slice(0, ciclos) : [];
-                (resuelto?.sinResolver || []).forEach((s, i) => { if (s.pieza === piezaActiva) erroresPieza.push(resuelto.errores[ciclos + i]); });
-                return (
-                  <div className="mt-2 flex flex-col gap-2">
-                    {erroresPieza.map((e, i) => <Aviso key={'e' + i} tono="error">{e}</Aviso>)}
-                    {(resuelto?.avisos || []).slice(0, 6).map((a, i) => <Aviso key={'a' + i} tono="info">{a}</Aviso>)}
+                  }} />
+                ) : (
+                  <p className="flex items-center gap-2 text-xs text-faint-foreground"><Icono nombre="diseno" size={14} /> Primero poné la imagen de esta pieza.</p>
+                ))}
+                {pestana === 'fondo' && (
+                  <div className="flex flex-col gap-2">
+                    <PanelFondo titulo="Toda la producción" fondo={fondoVigente} onCambiar={(f) => cambiarFondo(GENERAL, f)} deshabilitado={creandoDisenoFondo} />
+                    <PanelFondo titulo="Solo esta pieza" fondo={fondoPropioDe(piezaActiva)} base={fondoVigente} heredable
+                      onCambiar={(f) => cambiarFondo(piezaActiva, f)} deshabilitado={creandoDisenoFondo} />
                   </div>
-                );
-              })()}
+                )}
+                {pestana === 'corte' && (
+                  <div className="flex flex-col gap-3">
+                    <div className={'flex flex-col gap-3 rounded-lg border p-3 ' + (bordeContraste.activo ? 'border-primary/30 bg-primary-soft/40' : 'border-border')}>
+                      <div className="flex items-center gap-2.5">
+                        <Interruptor activo={bordeContraste.activo} onCambiar={() => setBordeContraste((prev) => ({ ...prev, activo: !prev.activo }))} />
+                        <span className="cursor-pointer select-none text-sm font-medium text-foreground"
+                          onClick={() => setBordeContraste((prev) => ({ ...prev, activo: !prev.activo }))}
+                          title="La línea que corta el láser: se ve en el editor y en el PDF, encima del diseño">
+                          Contorno para láser
+                        </span>
+                      </div>
+                      {bordeContraste.activo && (
+                        <div className="flex flex-wrap items-center gap-5 border-t border-border/60 pt-3">
+                          <div className="flex items-start gap-2">
+                            <span className="pt-1.5 text-xs text-muted-foreground">Color</span>
+                            <SelectorColor valor={bordeContraste.colorHex} etiqueta="Color del contorno"
+                              onCambiar={(c) => setBordeContraste((prev) => ({ ...prev, colorHex: c }))} />
+                          </div>
+                          <Campo etiqueta="Hacia afuera (cm)" className="w-32">
+                            <InputNumero step={0.1} min={0} value={bordeContraste.desplazamientoCm ?? 0}
+                              onChange={(n) => setBordeContraste((prev) => ({ ...prev, desplazamientoCm: n }))} />
+                          </Campo>
+                          <Campo etiqueta="Grosor (cm)" className="w-28">
+                            <InputNumero step={0.1} min={0.01} value={bordeContraste.grosorCm}
+                              onChange={(n) => setBordeContraste((prev) => ({ ...prev, grosorCm: n }))} />
+                          </Campo>
+                        </div>
+                      )}
+                    </div>
+                    {/* Color de los piquetes (y del molde) en las mesas: automático =
+                        blanco o negro, lo que resalte contra el diseño en cada lugar
+                        (exportarPdf.js·colorVisibleEn); o uno elegido a mano. */}
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2.5 text-sm">
+                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: '#f5a623' }} />
+                      <span className="font-medium text-foreground" title="Color de los piquetes en las mesas por talla, para verlos al confeccionar">Color de piquetes</span>
+                      <div className="ml-auto flex items-center gap-1.5">
+                        <button type="button" aria-pressed={!bordeContraste.colorPiquetes}
+                          onClick={() => setBordeContraste((prev) => ({ ...prev, colorPiquetes: null }))}
+                          title="Blanco o negro en cada piquete, lo que más resalte contra el diseño ahí"
+                          className={'rounded-md border px-2.5 py-1 text-xs ' + (!bordeContraste.colorPiquetes ? 'border-primary bg-primary-soft text-primary' : 'border-border text-muted-foreground hover:border-primary')}>
+                          Automático
+                        </button>
+                        <SelectorColor valor={bordeContraste.colorPiquetes || '#000000'} etiqueta="Color de piquetes"
+                          onCambiar={(c) => setBordeContraste((prev) => ({ ...prev, colorPiquetes: c }))} />
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </Pestanas>
+              {errorDiseno && <Aviso tono="error">{errorDiseno}</Aviso>}
             </div>
           )}
 
-          {/* Contorno para láser -- pedido explícito varias veces: DEBAJO del
-              lienzo donde se editan las zonas, no arriba (antes vivía junto a
-              "Diseño", antes de siquiera elegir una pieza). */}
-          <div className="max-w-3xl">
-            <div className={
-              'flex flex-col gap-3 rounded-xl border p-3.5 transition-colors ' +
-              (bordeContraste.activo ? 'border-primary/30 bg-primary-soft/40' : 'border-border bg-surface-muted')
-            }>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button" role="switch" aria-checked={bordeContraste.activo}
-                  onClick={() => setBordeContraste((prev) => ({ ...prev, activo: !prev.activo }))}
-                  className={'relative h-5 w-9 flex-none rounded-full transition-colors ' + (bordeContraste.activo ? 'bg-primary' : 'bg-surface border border-border')}
-                >
-                  {/* La perilla necesita `left` explícito -- sin él, el
-                      "static position" de un absolute sin offset horizontal
-                      cae bajo el text-align:center que el navegador le pone
-                      a <button> por defecto, y la perilla arrancaba pegada a
-                      la derecha aunque el estado fuera "apagado" (el bug
-                      real: "ese botón está malo"). */}
-                  <span className={'absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ' + (bordeContraste.activo ? 'translate-x-4' : 'translate-x-0')} />
-                </button>
-                {/* Clickeable también en el texto -- antes era un <label> nativo
-                    alrededor del checkbox (cualquier parte de la frase
-                    activaba el toggle); al pasar a un switch propio con
-                    role="switch" se perdió ese área grande sin querer, y
-                    solo el interruptor de 36×20px seguía respondiendo. */}
-                <span
-                  className="cursor-pointer select-none text-sm font-medium text-foreground"
-                  onClick={() => setBordeContraste((prev) => ({ ...prev, activo: !prev.activo }))}
-                >
-                  Contorno para láser
-                </span>
-                <Ayuda>
-                  El mismo contorno sirve para dos cosas: se ve en el editor y en el PDF encima del
-                  diseño recortado (para no perder de vista los piquetes) y es el que se corta de
-                  verdad. Desplazamiento: cuánto se empuja hacia AFUERA del molde real antes de
-                  cortar (compensa el grosor del corte del láser -- 0.1cm es un valor típico). Grosor:
-                  el ancho de la línea, real de producción.
-                </Ayuda>
-              </div>
-              {bordeContraste.activo && (
-                <div className="flex flex-wrap items-center gap-5 border-t border-border/60 pt-3">
-                  <div className="flex items-start gap-2">
-                    <span className="pt-1.5 text-xs text-muted-foreground">Color</span>
-                    <SelectorColor valor={bordeContraste.colorHex} etiqueta="Color del contorno"
-                      onCambiar={(c) => setBordeContraste((prev) => ({ ...prev, colorHex: c }))} />
-                  </div>
-                  <Campo etiqueta="Desplazamiento (cm)" className="w-32">
-                    <InputNumero step={0.1} min={0} value={bordeContraste.desplazamientoCm ?? 0}
-                      onChange={(n) => setBordeContraste((prev) => ({ ...prev, desplazamientoCm: n }))} />
-                  </Campo>
-                  <Campo etiqueta="Grosor (cm)" className="w-28">
-                    <InputNumero step={0.1} min={0.01} value={bordeContraste.grosorCm}
-                      onChange={(n) => setBordeContraste((prev) => ({ ...prev, grosorCm: n }))} />
-                  </Campo>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Color de los piquetes (y del molde) en las mesas: automático =
-              blanco o negro, lo que resalte contra el diseño en cada lugar
-              (exportarPdf.js·colorVisibleEn); o uno elegido a mano. */}
-          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-surface-muted px-4 py-3 text-sm">
-            <span className="font-medium text-foreground">Color de piquetes</span>
-            <span className="text-xs text-faint-foreground">en las mesas por talla, para verlos al confeccionar</span>
-            <div className="ml-auto flex items-center gap-1.5">
-              <button type="button" aria-pressed={!bordeContraste.colorPiquetes}
-                onClick={() => setBordeContraste((prev) => ({ ...prev, colorPiquetes: null }))}
-                title="Blanco o negro en cada piquete, lo que más resalte contra el diseño ahí"
-                className={'rounded-md border px-2.5 py-1 text-xs ' + (!bordeContraste.colorPiquetes ? 'border-primary bg-primary-soft text-primary' : 'border-border text-muted-foreground hover:border-primary')}>
-                Automático
-              </button>
-              <SelectorColor valor={bordeContraste.colorPiquetes || '#000000'} etiqueta="Color de piquetes"
-                onCambiar={(c) => setBordeContraste((prev) => ({ ...prev, colorPiquetes: c }))} />
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Boton variante="primario" type="submit" disabled={estadoGuardado === 'guardando'}>
-              {estadoGuardado === 'guardando' ? 'Guardando…' : editandoId ? 'Guardar cambios' : 'Guardar producción'}
-            </Boton>
-            <EstadoDeGuardado estado={estadoGuardado} sinGuardar={sinGuardar} autoguardable={autoguardable} guardadoEn={guardadoEn} esNuevo={!editandoId} />
-            <Boton
-              variante="fantasma" type="button"
-              disabled={grupoIds.length === 0 || anclaje.zonas.length === 0}
-              onClick={guardarComoPlantilla}
-              title={anclaje.zonas.length === 0 ? 'Armá al menos una zona primero' : undefined}
-            >
-              Guardar como plantilla
-            </Boton>
-            {editandoId && (
-              <Boton variante="fantasma" type="button" onClick={nuevaDesdeTarjetas}>+ Nueva producción</Boton>
-            )}
-          </div>
           {error && <Aviso tono="error">{error}</Aviso>}
         </Tarjeta>
       )}
@@ -2562,4 +2582,77 @@ function EstadoDeGuardado({ estado, sinGuardar, autoguardable, guardadoEn, esNue
   } else if (!esNuevo) texto = '✓ Todo guardado';
   if (!texto) return null;
   return <span className={'text-xs ' + color} role="status" aria-live="polite">{texto}</span>;
+}
+
+// Cada paso del editor: un número, un ícono y un título corto (el detalle va en el "?").
+function Paso({ numero, icono, titulo, detalle, ayuda }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="flex h-7 w-7 flex-none items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{numero}</span>
+      <Icono nombre={icono} size={18} className="text-primary" />
+      <h3 className="text-base font-semibold text-foreground">{titulo}</h3>
+      {detalle && <span className="text-xs text-faint-foreground">{detalle}</span>}
+      {ayuda && (
+        <span className="flex h-5 w-5 cursor-help items-center justify-center rounded-full border border-border text-[11px] text-faint-foreground" title={ayuda} aria-label={ayuda}>?</span>
+      )}
+    </div>
+  );
+}
+
+// Un botón que abre un menú chico (lo que se usa poco no ocupa lugar).
+function MenuMas({ children, icono = 'puntos', etiqueta, titulo = 'Más opciones', resaltado = false }) {
+  const [abierto, setAbierto] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!abierto) return undefined;
+    const fuera = (e) => { if (ref.current && !ref.current.contains(e.target)) setAbierto(false); };
+    document.addEventListener('mousedown', fuera);
+    return () => document.removeEventListener('mousedown', fuera);
+  }, [abierto]);
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setAbierto((v) => !v)} title={titulo} aria-label={titulo} aria-expanded={abierto}
+        className={'flex h-8 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors ' +
+          (resaltado ? 'border-primary text-primary' : abierto ? 'border-primary text-foreground' : 'border-border text-muted-foreground hover:border-primary hover:text-foreground')}>
+        <Icono nombre={icono} size={14} />{etiqueta && <span className="max-w-[160px] truncate">{etiqueta}</span>}
+      </button>
+      {abierto && (
+        <div className="absolute right-0 top-full z-30 mt-1 min-w-[200px] rounded-lg border border-border bg-surface p-1 shadow-lg"
+          onClick={(e) => { if (e.target.closest('button')) setAbierto(false); }}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Pestañas con ícono; el puntito dice que esa parte ya tiene algo puesto.
+function Pestanas({ opciones, activa, onCambiar, children }) {
+  return (
+    <div className="rounded-xl border border-border bg-surface">
+      <div className="flex border-b border-border" role="tablist">
+        {opciones.map(([id, icono, texto, tiene]) => (
+          <button key={id} type="button" role="tab" aria-selected={activa === id} onClick={() => onCambiar(id)}
+            className={'relative flex flex-1 items-center justify-center gap-2 px-3 py-2.5 text-sm transition-colors ' +
+              (activa === id ? 'text-primary' : 'text-muted-foreground hover:text-foreground')}>
+            <Icono nombre={icono} size={16} />
+            {texto}
+            {tiene && <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-label="(tiene)" />}
+            {activa === id && <span className="absolute inset-x-3 -bottom-px h-0.5 rounded-full bg-primary" />}
+          </button>
+        ))}
+      </div>
+      <div className="p-4">{children}</div>
+    </div>
+  );
+}
+
+function Interruptor({ activo, onCambiar }) {
+  return (
+    <button type="button" role="switch" aria-checked={activo} onClick={onCambiar}
+      className={'relative h-5 w-9 flex-none rounded-full transition-colors ' + (activo ? 'bg-primary' : 'border border-border bg-surface')}>
+      {/* left explícito: sin él la perilla arranca a la derecha (text-align:center del <button>). */}
+      <span className={'absolute left-0.5 top-0.5 h-4 w-4 rounded-full bg-white shadow transition-transform ' + (activo ? 'translate-x-4' : 'translate-x-0')} />
+    </button>
+  );
 }

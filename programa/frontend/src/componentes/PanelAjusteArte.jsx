@@ -1,4 +1,5 @@
 import { Boton } from './ui.jsx';
+import { Icono } from './Icono.jsx';
 import { InputNumero } from './InputNumero.jsx';
 import { normalizarAjusteArte } from '../utilidades/colocarArte.js';
 
@@ -22,16 +23,16 @@ export function PanelAjusteArte({ ajuste, onCambiar, editando, onEditando, calce
   const tocado = !!ajuste;
 
   return (
-    <div className="mt-2 rounded-lg border border-border bg-surface p-3 text-xs">
+    <div className="text-xs">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold uppercase tracking-wide text-faint-foreground">Ajustar diseño</span>
-        <label className="flex cursor-pointer items-center gap-1.5 text-foreground">
-          <input type="checkbox" className="h-4 w-4 rounded accent-primary" checked={editando && !posicionPorCalce} disabled={posicionPorCalce} onChange={(e) => onEditando(e.target.checked)} />
-          Mover con el mouse (ver la imagen entera)
-        </label>
+        <button type="button" aria-pressed={editando && !posicionPorCalce} disabled={posicionPorCalce} onClick={() => onEditando(!editando)}
+          title={posicionPorCalce ? 'La ubican los puntos de calce' : 'Ver la imagen entera y moverla arrastrando con el mouse'}
+          className={'flex items-center gap-1.5 rounded-md border px-2.5 py-1 disabled:opacity-40 ' + (editando && !posicionPorCalce ? 'border-primary bg-primary-soft text-primary' : 'border-border text-muted-foreground hover:border-primary')}>
+          <Icono nombre="mover" size={14} /> Mover con el mouse
+        </button>
         {tocado && (
-          <Boton variante="fantasma" tamano="sm" type="button" className="ml-auto" onClick={() => onCambiar(null)}>
-            Restablecer
+          <Boton variante="fantasma" tamano="sm" type="button" className="ml-auto gap-1" onClick={() => onCambiar(null)} title="Volver la imagen a como estaba al subirla">
+            <Icono nombre="reset" size={14} /> Restablecer
           </Boton>
         )}
       </div>
@@ -132,7 +133,8 @@ export function PanelAjusteArte({ ajuste, onCambiar, editando, onEditando, calce
         </div>
       </div>
       {otrasPiezas.length > 0 && a.base !== 'estirar' && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="mt-3 flex flex-wrap items-center gap-2"
+          title="El estampado va al mismo tamaño que en esa pieza (sale de sus puntos de calce), aunque esta mida distinto: así sigue igual en la costura">
           <span className="font-medium text-foreground">Misma escala que</span>
           <select value={a.mismaEscalaQue || ''} aria-label="Misma escala que otra pieza"
             onChange={(ev) => { const { mismaEscalaQue: _q, ...resto } = a; onCambiar(ev.target.value ? { ...resto, mismaEscalaQue: ev.target.value } : resto); }}
@@ -140,15 +142,8 @@ export function PanelAjusteArte({ ajuste, onCambiar, editando, onEditando, calce
             <option value="">— su propia escala —</option>
             {otrasPiezas.map((p) => <option key={p.clave} value={p.clave}>{p.nombre}</option>)}
           </select>
-          <span className="text-faint-foreground">
-            El estampado va al mismo tamaño que en esa pieza (sale de sus puntos de calce), aunque esta mida distinto; los puntos de acá solo lo ubican. Así sigue igual en la costura.
-          </span>
         </div>
       )}
-      {calce && <SeccionCalce calce={calce} enganchados={enganchados} />}
-      <p className="mt-2 text-faint-foreground">
-        Lo que queda fuera del molde se recorta. Se usa igual en la vista previa y en el PDF de producción.
-      </p>
     </div>
   );
 }
@@ -157,16 +152,13 @@ export function PanelAjusteArte({ ajuste, onCambiar, editando, onEditando, calce
 // Puntos de calce: dónde el diseño tiene que tocar la costura para seguir en
 // la pieza de al lado. Cada uno se marca sobre el arte y se engancha a un
 // punto del molde; en cada talla el arte se acomoda para que caigan ahí.
-function SeccionCalce({ calce, enganchados }) {
+export function SeccionCalce({ calce }) {
+  const enganchados = (calce.puntos || []).filter((p) => p.destino).length;
   const { puntos, espejo, onEspejo, marcando, enganchandoId, onMarcar, onEnganchar, onQuitar, onCancelar, onCambiarPunto, Medida } = calce;
   const nombreDe = (id) => 'C' + (puntos.findIndex((q) => q.id === id) + 1);
   const ocupado = marcando || !!enganchandoId;
   return (
-    <div className="mt-3 flex flex-col gap-2 border-t border-border pt-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-semibold uppercase tracking-wide text-faint-foreground">Puntos de calce</span>
-        <span className="text-faint-foreground">para que el diseño siga en la pieza de al lado</span>
-      </div>
+    <div className="flex flex-col gap-2 text-xs">
       {puntos.length > 0 && (
         <ul className="flex flex-col gap-1">
           {puntos.map((p, i) => {
@@ -229,9 +221,9 @@ function SeccionCalce({ calce, enganchados }) {
         </label>
       </div>
       <p className="text-faint-foreground">
-        {enganchados === 0 && 'Marcá sobre el diseño el punto que toca la costura y después hacé clic en el punto del molde donde tiene que caer (mejor un piquete: está en todas las tallas).'}
-        {enganchados === 1 && 'Con un punto, el diseño queda fijo ahí en todas las tallas; la escala la elegís vos. Con dos, la escala también sale sola.'}
-        {enganchados > 1 && 'El diseño se ubica y se escala solo en cada talla para que estos puntos caigan en el molde (sin deformarse). Hacé lo mismo en la pieza de al lado, con los piquetes de la misma costura.'}
+        {enganchados === 0 && '1 · clic en el diseño donde toca la costura  →  2 · clic en el piquete del molde donde tiene que caer'}
+        {enganchados === 1 && 'Fijo en ese punto en todas las tallas. Con 2 puntos, la escala también sale sola.'}
+        {enganchados > 1 && 'Se ubica y se escala solo en cada talla.'}
       </p>
     </div>
   );

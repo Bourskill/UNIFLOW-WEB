@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Boton, Select, Aviso } from './ui.jsx';
 import { emparejarPiezas } from '../utilidades/enlacePrendas.js';
+import { Icono } from './Icono.jsx';
 
 // "Heredar de otra prenda": las zonas (y si se quiere el diseño) de cada
 // pieza de una prenda pasan a la pieza equivalente de otra de la misma
@@ -9,7 +10,8 @@ import { emparejarPiezas } from '../utilidades/enlacePrendas.js';
 //
 // prendas: [{ id, nombre, piezas: [{ clave, rol }] }]
 // onHeredar(pares {claveDestino: claveOrigen}, conDiseno) → { zonas, piezasDiseno }
-export function PanelHeredarPrenda({ prendas, hayDiseno, onHeredar }) {
+// que: 'prenda' o 'conjunto' (las mismas cuentas: un conjunto es la suma de sus piezas).
+export function PanelHeredarPrenda({ prendas, hayDiseno, onHeredar, que = 'prenda' }) {
   const [abierto, setAbierto] = useState(false);
   const [origenId, setOrigenId] = useState(prendas[0]?.id || '');
   const [destinoId, setDestinoId] = useState(prendas[prendas.length - 1]?.id || '');
@@ -49,9 +51,10 @@ export function PanelHeredarPrenda({ prendas, hayDiseno, onHeredar }) {
 
   if (!abierto) {
     return (
-      <div className="mt-3">
-        <Boton type="button" variante="secundario" tamano="sm" onClick={() => setAbierto(true)}>
-          Heredar diseño y zonas de otra prenda…
+      <div>
+        <Boton type="button" variante="secundario" tamano="sm" className="gap-1.5" onClick={() => setAbierto(true)}
+          title={'Copia el diseño y las zonas de cada pieza a su pieza igual en otro ' + que + ', enlazadas: lo que cambies en una cambia en la otra'}>
+          <Icono nombre="copiar" size={14} /> {que === 'prenda' ? 'Copiar diseño de una prenda a otra' : 'Copiar diseño de un conjunto a otro'}
         </Boton>
       </div>
     );
@@ -60,24 +63,25 @@ export function PanelHeredarPrenda({ prendas, hayDiseno, onHeredar }) {
   return (
     <div className="mt-3 rounded-xl border border-border bg-surface-muted/40 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium text-foreground">Heredar diseño y zonas</span>
-        <span className="text-xs text-faint-foreground">
-          Cada pieza recibe las zonas de su equivalente, enlazadas: lo que muevas o agrandes en una cambia en la otra.
+        <Icono nombre="copiar" size={16} className="text-primary" />
+        <span className="text-sm font-medium text-foreground">Copiar diseño y zonas</span>
+        <span className="flex items-center gap-1 text-xs text-faint-foreground" title="Quedan enlazadas: lo que muevas o agrandes en una cambia en la otra (se puede desenlazar cada zona)">
+          <Icono nombre="enlace" size={12} /> enlazadas
         </span>
         <button type="button" aria-label="Cerrar" className="ml-auto rounded px-2 text-faint-foreground hover:bg-surface-muted" onClick={() => setAbierto(false)}>×</button>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-        <span>De</span>
-        <Select className="h-8 max-w-[220px]" aria-label="Prenda de origen" value={origenId} onChange={(e) => setOrigenId(e.target.value)}>
+        <span className="text-faint-foreground">De</span>
+        <Select className="h-8 max-w-[220px]" aria-label={'Copiar desde este ' + que} value={origenId} onChange={(e) => setOrigenId(e.target.value)}>
           {prendas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
         </Select>
-        <span>a</span>
-        <Select className="h-8 max-w-[220px]" aria-label="Prenda de destino" value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
+        <Icono nombre="flecha" size={16} className="text-faint-foreground" />
+        <Select className="h-8 max-w-[220px]" aria-label={'Copiar a este ' + que} value={destinoId} onChange={(e) => setDestinoId(e.target.value)}>
           {prendas.map((p) => <option key={p.id} value={p.id}>{p.nombre}</option>)}
         </Select>
       </div>
       {origen && destino && origen.id === destino.id ? (
-        <p className="mt-2 text-xs text-faint-foreground">Elegí dos prendas distintas.</p>
+        <p className="mt-2 text-xs text-faint-foreground">Elegí dos distintos.</p>
       ) : destino && (
         <>
           <div className="mt-2 grid max-w-xl grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-x-2 gap-y-1 text-sm">
@@ -88,24 +92,24 @@ export function PanelHeredarPrenda({ prendas, hayDiseno, onHeredar }) {
                   <option value="">— Nada —</option>
                   {origen.piezas.map((o) => <option key={o.clave} value={o.clave}>{o.rol}</option>)}
                 </Select>
-                <span className="text-faint-foreground">→</span>
+                <Icono nombre="flecha" size={14} className="text-faint-foreground" />
                 <span className="truncate">{d.rol}</span>
               </div>
             ))}
           </div>
           <label className="mt-2 flex items-center gap-2 text-sm">
             <input type="checkbox" checked={conDiseno && hayDiseno} disabled={!hayDiseno} onChange={(e) => setConDiseno(e.target.checked)} />
-            También el diseño (imagen, ajuste y fondo de cada pieza){!hayDiseno && ' — esta producción todavía no tiene diseño'}
+            También la imagen de cada pieza
           </label>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <Boton type="button" variante="primario" tamano="sm" disabled={!cuantos || trabajando} onClick={heredar}>
               {trabajando ? 'Copiando…' : 'Copiar y enlazar' + (cuantos ? ' (' + cuantos + (cuantos === 1 ? ' pieza)' : ' piezas)') : '')}
             </Boton>
             {resultado && (
-              <span className="text-xs text-muted-foreground">
-                {resultado.zonas ? resultado.zonas + (resultado.zonas === 1 ? ' zona nueva' : ' zonas nuevas') : 'Ninguna zona nueva (ya estaban copiadas)'}
-                {resultado.piezasDiseno ? ' · diseño en ' + resultado.piezasDiseno + (resultado.piezasDiseno === 1 ? ' pieza' : ' piezas') : ''}
-                . Guardá la producción para que quede.
+              <span className="flex items-center gap-1 text-xs text-emerald-400">
+                <Icono nombre="check" size={14} />
+                {resultado.zonas ? resultado.zonas + (resultado.zonas === 1 ? ' zona nueva' : ' zonas nuevas') : 'Las zonas ya estaban copiadas'}
+                {resultado.piezasDiseno ? ' · imagen en ' + resultado.piezasDiseno + (resultado.piezasDiseno === 1 ? ' pieza' : ' piezas') : ''}
               </span>
             )}
           </div>

@@ -31,13 +31,13 @@ export function PanelFondo({ fondo, onCambiar, deshabilitado, titulo = 'Fondo de
   const claseBoton = (activo) => 'rounded-md border px-2.5 py-1 ' + (activo ? 'border-primary bg-primary-soft text-primary' : 'border-border text-muted-foreground hover:border-primary');
 
   return (
-    <div className={'mt-3 rounded-lg border border-border bg-surface p-3 text-xs ' + (deshabilitado ? 'pointer-events-none opacity-50' : '')}>
+    <div className={'rounded-lg border border-border bg-surface p-3 text-xs ' + (deshabilitado ? 'pointer-events-none opacity-50' : '')}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold uppercase tracking-wide text-faint-foreground">{titulo}</span>
         <div className="flex flex-wrap gap-1">
           {heredable && (
             <button type="button" onClick={() => onCambiar(null)} className={claseBoton(heredando)}
-              title="Usa el fondo general del diseño">
+              title="Usa el mismo fondo que toda la prenda">
               Igual que todas
             </button>
           )}
@@ -79,17 +79,6 @@ export function PanelFondo({ fondo, onCambiar, deshabilitado, titulo = 'Fondo de
           )}
         </div>
       )}
-      <p className="mt-2 text-faint-foreground">
-        {heredable
-          ? heredando
-            ? 'Esta pieza usa el fondo general' + (f.tipo === 'ninguno' ? ' (ahora, sin fondo)' : '') + '. Elegí Sólido o Degradado para darle uno propio solo a ella.'
-            : f.tipo === 'ninguno'
-              ? 'Esta pieza va sin fondo, aunque las demás lo tengan.'
-              : 'Solo esta pieza lleva este fondo; las demás siguen con el general.'
-          : f.tipo === 'ninguno'
-            ? 'Poné un color o degradado a todas las piezas de una vez y subí los diseños en PNG con fondo transparente encima.'
-            : 'Se aplica a todas las piezas (salvo las que tengan uno propio), debajo de la imagen de cada una. Las partes transparentes del PNG dejan ver este fondo.'}
-      </p>
     </div>
   );
 }

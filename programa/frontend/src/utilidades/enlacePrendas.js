@@ -30,7 +30,27 @@ function casiIgual(a, b) {
   return dif + (a.length - i) + (b.length - j) <= 1;
 }
 
+const ESPEJO = '@espejo';
 export function emparejarPiezas(origen, destino) {
+  // "(otro lado)" no dice qué pieza es: sin esto PANT (otro lado) se iba con MANGA (otro lado).
+  const base = (x) => ({ clave: x.clave, rol: String(x.rol).replace(/\s*\(otro lado\)\s*$/i, '') });
+  const esOtroLado = (x) => x.clave.endsWith(ESPEJO);
+  // 1) Las piezas de siempre.
+  const salida = emparejarPorRol(origen.filter((x) => !esOtroLado(x)).map(base), destino.filter((x) => !esOtroLado(x)).map(base));
+  const usadas = new Set(Object.values(salida).filter(Boolean));
+  // 2) El otro lado de una pieza, con el otro lado de su pareja.
+  const quedan = [];
+  for (const d of destino.filter(esOtroLado)) {
+    const par = salida[d.clave.slice(0, -ESPEJO.length)];
+    const otro = par && origen.find((o) => o.clave === par + ESPEJO);
+    if (otro && !usadas.has(otro.clave)) { salida[d.clave] = otro.clave; usadas.add(otro.clave); } else quedan.push(d);
+  }
+  // 3) Los que quedan, con las piezas que nadie usó (PANT NIÑO del otro lado ← PANT DE).
+  if (quedan.length) Object.assign(salida, emparejarPorRol(origen.filter((o) => !usadas.has(o.clave)).map(base), quedan.map(base)));
+  return Object.fromEntries(destino.map((d) => [d.clave, salida[d.clave] ?? null]));
+}
+
+function emparejarPorRol(origen, destino) {
   const palabrasDe = (s) => normal(s).split(/[^a-z0-9]+/).filter(Boolean).map(raiz);
   // Lo que se repite en TODAS las piezas de una prenda ("VOLEY", "MASC") no
   // distingue una pieza de otra.
@@ -111,7 +131,7 @@ function traducirRef(estado, ref, desde, hacia) {
   return r;
 }
 
-const PROPIOS = new Set(['id', 'nombre', 'pieza', 'enlace', 'anclaX', 'anclaY', 'x', 'y']);
+const PROPIOS = new Set(['id', 'nombre', 'pieza', 'enlace', 'desenlazadaDe', 'anclaX', 'anclaY', 'x', 'y']);
 
 // Copia a `hacia` todo lo de `desde`, menos lo que es de cada una (id,
 // nombre, pieza), con sus anclas y referencias en la pieza de `hacia`.
@@ -140,7 +160,12 @@ export function copiarEnlazado(anclaje, pares) {
   const antes = estado.zonas.length;
   for (const [destino, origen] of Object.entries(pares)) {
     if (!origen || origen === destino) continue;
-    for (const z of estado.zonas.filter((x) => x.pieza === origen)) contraparte(estado, 'zona', z, destino);
+    for (const z of estado.zonas.filter((x) => x.pieza === origen)) {
+      // La que se desenlazó en el destino ya es SU copia (cambiada a propósito): no se vuelve a copiar.
+      const suelta = estado.zonas.some((x) => x.pieza === destino && !x.enlace &&
+        ((z.enlace && x.desenlazadaDe === z.enlace) || x.id.startsWith(z.id + '_')));
+      if (!suelta) contraparte(estado, 'zona', z, destino);
+    }
   }
   return { anclaje: { ...anclaje, ...estado }, zonas: estado.zonas.length - antes };
 }
@@ -182,7 +207,7 @@ export function enlazadasCon(anclaje, zona) {
 export function desenlazarZona(anclaje, zonaId) {
   const zona = (anclaje?.zonas || []).find((z) => z.id === zonaId);
   if (!zona?.enlace) return anclaje;
-  const zonas = anclaje.zonas.map((z) => (z.id === zonaId ? (({ enlace, ...resto }) => resto)(z) : z));
+  const zonas = anclaje.zonas.map((z) => (z.id === zonaId ? (({ enlace, ...resto }) => ({ ...resto, desenlazadaDe: enlace }))(z) : z));
   const suyas = new Set([zona.anclaX, zona.anclaY]);
   const otrasUsan = (id) => zonas.some((z) => z.id !== zonaId && z.enlace && (z.anclaX === id || z.anclaY === id));
   const anclas = anclaje.anclas.map((a) => (suyas.has(a.id) && a.enlace && !otrasUsan(a.id) ? (({ enlace, ...resto }) => resto)(a) : a));

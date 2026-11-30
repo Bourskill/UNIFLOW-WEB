@@ -22,6 +22,14 @@ console.log('\n--- Emparejar piezas por rol ---');
   const esperado = { 'f::TAPACUELLOS VOLEY FEM': 'm::TAPACUELLOS VOLEY MASC', 'f::ESPALDAS VOLEY FEM': 'm::ESPALDA VOLEY MASC', 'f::SIZA VOLEY FEM': 'm::SISA VOLEY MASC',
     'f::CUELLO R VOLEY FEM': 'm::CUELLO REDONDOS VOLEY MASC', 'f::FRENTE R VOLEY FEM': 'm::FRENTE R VOLEY MASC' };
   comprobar('7993 MASC → FEM: cada pieza con la suya (ESPALDAS, SISA/SIZA, CUELLO R)', JSON.stringify(r) === JSON.stringify(esperado), JSON.stringify(r));
+  // El caso real (8003): conjunto ADULTO → NIÑO, con piezas del otro lado.
+  const ad = [['a::FRENTE R', 'FRENTE R'], ['a::MANGA', 'MANGA'], ['a::MANGA@espejo', 'MANGA (otro lado)'], ['a::ESPALDAS', 'ESPALDAS'], ['p::PANT IZ', 'PANT IZ'], ['p::PANT DE', 'PANT DE']]
+    .map(([clave, rol]) => ({ clave, rol }));
+  const ni = [['n::FRENTE R', 'FRENTE R'], ['n::ESPALDA', 'ESPALDA'], ['n::MANGA', 'MANGA'], ['n::MANGA@espejo', 'MANGA (otro lado)'], ['q::PANT NIÑO', 'PANT NIÑO'], ['q::PANT NIÑO@espejo', 'PANT NIÑO (otro lado)']]
+    .map(([clave, rol]) => ({ clave, rol }));
+  const r2 = emparejarPiezas(ad, ni);
+  comprobar('8003: el otro lado de la manga con el otro lado de la manga', r2['n::MANGA@espejo'] === 'a::MANGA@espejo', JSON.stringify(r2));
+  comprobar('8003: la pantaloneta del otro lado con PANT DE (no con la manga)', r2['q::PANT NIÑO'] === 'p::PANT IZ' && r2['q::PANT NIÑO@espejo'] === 'p::PANT DE', JSON.stringify(r2));
 }
 
 // Dama (d) con un número en la espalda colgado de un ancla, y un nombre que cuelga de la zona del número.
@@ -78,6 +86,10 @@ console.log('\n--- Lo que cambia en una pasa a la otra ---');
   const suelta = desenlazarZona(copiado, num(copiado, 'c::ESPALDA').id);
   const tras = sincronizarEnlaces(suelta, { ...suelta, zonas: suelta.zonas.map((z) => (z.id === 'NUMERO' ? { ...z, alto: 50 } : z)) });
   comprobar('desenlazada, ya no la sigue', num(tras, 'c::ESPALDA').alto === 25 && !num(tras, 'c::ESPALDA').enlace);
+  const deNuevo = copiarEnlazado(tras, pares);
+  comprobar('copiar otra vez no duplica la que se desenlazó', deNuevo.zonas === 0, deNuevo.zonas);
+  const viejaSuelta = { ...tras, zonas: tras.zonas.map((z) => { const { desenlazadaDe: _d, ...r } = z; return r; }) };
+  comprobar('…tampoco una desenlazada de antes (por su nombre NUMERO_…)', copiarEnlazado(viejaSuelta, pares).zonas === 0);
 }
 
 console.log('\n--- El diseño ---');

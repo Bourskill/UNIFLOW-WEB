@@ -1141,7 +1141,7 @@ export function LienzoAnclaje({
         className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-150px)] truncate text-[10px] text-faint-foreground"
         title={'Rueda: zoom · arrastrar el fondo: mover' + (aceptaImagen ? ' · soltá una imagen PNG/JPG o un PDF para ponerlo de diseño' : '')}
       >
-        Rueda: zoom · arrastrar el fondo: mover{aceptaImagen ? ' · soltá una imagen PNG/JPG o un PDF para ponerlo de diseño' : ''}
+        🖱 zoom · ✋ mover{aceptaImagen ? ' · ⬇ soltá la imagen' : ''}
       </div>
 
       {/* Lo que el calce tuvo que hacer para calzar (colocarArte.js). */}
