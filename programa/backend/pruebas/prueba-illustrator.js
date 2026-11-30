@@ -209,7 +209,8 @@ console.log('\n--- Opacidad sola de un grupo (la opacidad afuera, adentro vuelve
   const fin = capa.indexOf('\nU\n', rojo);
   const grupo = capa.slice(inicio, fin);
   comprobar('lo de adentro, en un grupo (rojo y verde, no el azul)', inicio > 0 && grupo.includes(colorAiDe('#00ff00') + ' Xa') && !grupo.includes(colorAiDe('#0000ff') + ' Xa'));
-  comprobar('el grupo con opacidad 30 % (después de cerrarlo, como Illustrator)', capa.slice(fin, fin + 30).startsWith('\nU\n0 0.3 0 0 0 Xy'));
+  // Al final del grupo, ANTES de su "U" (después, Illustrator abre el archivo como PDF).
+  comprobar('el grupo con opacidad 30 % (al final, antes de cerrarlo, como Illustrator)', grupo.endsWith('\n0 0.3 0 0 0 Xy\n0 J 0 j 1 w 10 M []0 d0 XR\n0 0 Xd\n6 () XW') && !capa.slice(fin, fin + 12).includes('Xy'));
   comprobar('cada objeto, al 100 % (no 30 % dos veces)', !/0 0\.09 0 0 0 Xy/.test(capa) && (grupo.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
   comprobar('lo de después, normal', /\n0 1 0 0 0 Xy\n/.test(capa.slice(capa.indexOf(colorAiDe('#0000ff') + ' Xa'))));
 }

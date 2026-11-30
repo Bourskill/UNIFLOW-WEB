@@ -713,10 +713,11 @@ function grupoConMascara(c) {
   return l;
 }
 
-// Grupo con opacidad: sus atributos van DESPUÉS de cerrarlo, como en los .ai
-// de Illustrator ("U" y enseguida el "Xy" del grupo).
+// Grupo con opacidad: sus atributos van al FINAL, justo antes de cerrarlo,
+// como en los .ai de Illustrator ("... Xy ... 6 () XW" y "U"). Después del
+// "U" Illustrator no lo lee y abre el archivo como PDF.
 function grupoConOpacidad(c) {
-  const l = ['u', ...c, 'U', '0 ' + n(c.opacidadGrupo) + ' 0 0 0 Xy', '0 J 0 j 1 w 10 M []0 d0 XR', '0 0 Xd', '6 () XW'];
+  const l = ['u', ...c, '0 ' + n(c.opacidadGrupo) + ' 0 0 0 Xy', '0 J 0 j 1 w 10 M []0 d0 XR', '0 0 Xd', '6 () XW', 'U'];
   l.caja = c.caja;
   return l;
 }
