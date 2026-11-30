@@ -189,6 +189,31 @@ console.log('\n--- Máscara de opacidad y modo Multiplicar (la trama de la OP 80
   comprobar('lo de antes y lo de después, normales', (arte.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
 }
 
+console.log('\n--- Opacidad sola de un grupo (la opacidad afuera, adentro vuelve a 100 %) ---');
+{
+  const pdf = await PDFDocument.create();
+  const ctx = pdf.context;
+  const normal = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 1, CA: 1, BM: 'Normal', SMask: 'None' }));
+  const forma = ctx.register(ctx.stream('/N gs 1 0 0 rg 10 10 100 100 re f 0 1 0 rg 50 50 100 100 re f', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 200], Group: { Type: 'Group', S: 'Transparency' }, Resources: { ExtGState: { N: normal } },
+  }));
+  const gs = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 0.3, CA: 0.3 }));
+  const pagina = pdf.addPage([300, 200]);
+  pagina.node.setExtGState(PDFName.of('A'), gs);
+  pagina.node.setXObject(PDFName.of('F'), forma);
+  pagina.node.set(PDFName.of('Contents'), ctx.register(ctx.stream('q /A gs /F Do Q 0 0 1 rg 200 10 50 50 re f')));
+  const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
+  const capa = t.slice(t.indexOf('%AI5_BeginLayer'));
+  const rojo = capa.indexOf(colorAiDe('#ff0000') + ' Xa');
+  const inicio = capa.lastIndexOf('\nu\n', rojo);
+  const fin = capa.indexOf('\nU\n', rojo);
+  const grupo = capa.slice(inicio, fin);
+  comprobar('lo de adentro, en un grupo (rojo y verde, no el azul)', inicio > 0 && grupo.includes(colorAiDe('#00ff00') + ' Xa') && !grupo.includes(colorAiDe('#0000ff') + ' Xa'));
+  comprobar('el grupo con opacidad 30 % (después de cerrarlo, como Illustrator)', capa.slice(fin, fin + 30).startsWith('\nU\n0 0.3 0 0 0 Xy'));
+  comprobar('cada objeto, al 100 % (no 30 % dos veces)', !/0 0\.09 0 0 0 Xy/.test(capa) && (grupo.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
+  comprobar('lo de después, normal', /\n0 1 0 0 0 Xy\n/.test(capa.slice(capa.indexOf(colorAiDe('#0000ff') + ' Xa'))));
+}
+
 console.log('\n--- Arte original de Illustrator (efectos vivos) ---');
 {
   // Un .ai mínimo: una mesa de 100 × 50 en (1000, 2000), un trazado normal
