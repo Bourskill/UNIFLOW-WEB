@@ -127,6 +127,39 @@ console.log('\n--- Texto editable, con la fuente por su nombre real ---');
     t.includes(colorAiDe('#123456') + ' Xa') && t.includes(colorAiDe('#ff0000') + ' Xa'));
 }
 
+console.log('\n--- Fuente con espacios en su nombre (la OP 8003: "Barcelona 2013 By HD") ---');
+{
+  const pdf = await PDFDocument.create();
+  pdf.registerFontkit(fontkit);
+  const f = await pdf.embedFont(await bytesDeFuente(null), { customName: 'Mi Fuente 2013 By HD' });
+  pdf.addPage([300, 200]).drawText('PEREZ 10', { x: 20, y: 80, size: 30, font: f });
+  const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
+  comprobar('el texto sigue editable (no se pasa a contornos)', (t.slice(t.indexOf('%AI5_BeginLayer')).match(/\/AI11Text :/g) || []).length === 1);
+}
+
+console.log('\n--- Máscara de opacidad y modo Multiplicar (la trama de la OP 8003) ---');
+{
+  // Fondo azul; encima un cuadrado rojo en Multiplicar con una máscara de
+  // luminosidad pareja: negro y encima blanco al 25 % → deja ver el 25 %.
+  const pdf = await PDFDocument.create();
+  const ctx = pdf.context;
+  const gsMascara = ctx.register(ctx.obj({ Type: 'ExtGState', ca: 0.25, CA: 0.25 }));
+  const forma = ctx.register(ctx.stream('0 g 0 0 300 200 re f /A gs 1 g 0 0 300 200 re f', {
+    Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 300, 200],
+    Group: { Type: 'Group', S: 'Transparency', CS: 'DeviceRGB' }, Resources: { ExtGState: { A: gsMascara } },
+  }));
+  const gs = ctx.register(ctx.obj({ Type: 'ExtGState', BM: 'Multiply', SMask: { Type: 'Mask', S: 'Luminosity', G: forma } }));
+  const pagina = pdf.addPage([300, 200]);
+  pagina.node.setExtGState(PDFName.of('M'), gs);
+  const contenido = ctx.register(ctx.stream('0 0 1 rg 0 0 300 200 re f q /M gs 1 0 0 rg 10 10 100 100 re f Q 0 1 0 rg 200 10 50 50 re f'));
+  pagina.node.set(PDFName.of('Contents'), contenido);
+  const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
+  const capa = t.slice(t.indexOf('%AI5_BeginLayer'));
+  comprobar('el dibujo de la máscara no aparece como arte (antes: un rectángulo negro encima)', !capa.includes(colorAiDe('#000000') + ' Xa') && !capa.includes(colorAiDe('#ffffff') + ' Xa'));
+  comprobar('lo enmascarado: en Multiplicar y con la opacidad que deja la máscara', /\n1 0\.25 0 0 0 Xy\n/.test(capa) && capa.includes(colorAiDe('#ff0000') + ' Xa'));
+  comprobar('lo de antes y lo de después, normales', (capa.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
+}
+
 console.log('\n--- Arte original de Illustrator (efectos vivos) ---');
 {
   // Un .ai mínimo: una mesa de 100 × 50 en (1000, 2000), un trazado normal

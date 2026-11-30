@@ -294,8 +294,21 @@ function estadoInicial(base) {
     grosor: 1, extremo: 0, union: 0, inglete: 10, guiones: [[], 0],
     fuente: null, cuerpo: 12, espaciadoLetra: 0, espaciadoPalabra: 0, escalaH: 1, interlineado: 0, subida: 0, modoTexto: 0,
     contenedores: 0,
+    // Máscara de opacidad (SMask) y modo de fusión: los de este nivel y lo
+    // que traen los grupos de afuera (un PDF incrustado adentro de otro).
+    mascara: 1, mascaraAfuera: 1, fusion: 0, fusionAfuera: 0,
   };
 }
+
+// Modos de fusión del PDF (como los nombra pdf.js) → número de Illustrator
+// (el primero de "Xy"; Multiplicar = 1, igual que en sus propios .ai).
+const MODOS_FUSION = {
+  multiply: 1, screen: 2, overlay: 3, 'soft-light': 4, 'hard-light': 5, 'color-dodge': 6, 'color-burn': 7,
+  darken: 8, lighten: 9, difference: 10, exclusion: 11, hue: 12, saturation: 13, color: 14, luminosity: 15,
+};
+const opacidadDeMascara = (e) => e.mascara * e.mascaraAfuera;
+const fusionDe = (e) => e.fusion || e.fusionAfuera;
+const luminancia = (rgb) => (rgb ? 0.3 * rgb[0] + 0.59 * rgb[1] + 0.11 * rgb[2] : 0.5);
 
 function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativos) {
   const raiz = [];
@@ -324,9 +337,43 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
 
   let profundidadForm = 0; // PDFs incrustados abiertos
   let saltar = 0; // > 0: adentro de un arte reemplazado por su original
+  // Máscara de opacidad (SMask): pdf.js entrega su dibujo como un grupo
+  // marcado `smask`, antes del gs que la activa. Ese dibujo NO es arte (era
+  // el rectángulo negro que tapaba el diseño): se saltea, y de él se saca
+  // cuánto deja ver (su luminosidad: blanco = todo, negro = nada). Lo
+  // enmascarado va con esa opacidad -- se ve igual que la máscara pareja de
+  // "transparentar un poco", aunque en Illustrator no queda como máscara.
+  let mascara = null; // { L, alfa, nivel } mientras se lee el dibujo de una máscara
+  let ultimaMascara = 1;
   for (let i = 0; i < lista.fnArray.length; i++) {
     const fn = lista.fnArray[i];
     const a = lista.argsArray[i];
+    if (fn === OPS.beginGroup && (a?.[0]?.smask || mascara)) {
+      if (mascara) mascara.nivel++;
+      else {
+        const s = a[0].smask;
+        const alfa = s.subtype === 'Alpha';
+        mascara = { L: alfa ? 0 : luminancia(s.backdrop ? hexARgb(s.backdrop) : [0, 0, 0]), alfa, nivel: 1 };
+      }
+      continue;
+    }
+    if (fn === OPS.endGroup && mascara) {
+      if (--mascara.nivel === 0) {
+        ultimaMascara = Math.min(1, Math.max(0, mascara.L));
+        mascara = null;
+      }
+      continue;
+    }
+    if (mascara && (fn === OPS.constructPath || fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject ||
+        fn === OPS.paintImageMaskXObject || fn === OPS.showText || fn === OPS.showSpacedText)) {
+      // Lo que pinta la máscara: suma a su luminosidad (o a su cobertura, si es de alfa).
+      if (fn === OPS.constructPath && PINTURAS[a[0]]?.relleno) {
+        const op = e.opacidadRelleno;
+        mascara.L = mascara.L * (1 - op) + (mascara.alfa ? 1 : luminancia(e.relleno.rgb)) * op;
+      }
+      if (fn === OPS.constructPath) recortePendiente = null;
+      continue;
+    }
     if (saltar > 0) {
       if (fn === OPS.paintFormXObjectBegin) saltar++;
       else if (fn === OPS.paintFormXObjectEnd) saltar--;
@@ -368,6 +415,12 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
         // -- el recorte de la caja es justamente la máscara que no se quiere.
         pila.push({ ...e, contenedores: pilaContenedores.length - 1 });
         if (Array.isArray(a[0]) || ArrayBuffer.isView(a[0])) e.ctm = multiplicar(e.ctm, Array.from(a[0]));
+        // La máscara y el modo de fusión de afuera valen para todo lo de adentro,
+        // aunque adentro se pongan los suyos (o "sin máscara").
+        e.mascaraAfuera = opacidadDeMascara(e);
+        e.mascara = 1;
+        e.fusionAfuera = fusionDe(e);
+        e.fusion = 0;
         break;
       case OPS.paintFormXObjectEnd: {
         const anterior = pila.pop();
@@ -389,6 +442,8 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
           else if (k === 'ML') e.inglete = v;
           else if (k === 'D') e.guiones = [Array.from(v[0] || []), v[1] || 0];
           else if (k === 'Font') { e.fuente = v[0]; e.cuerpo = v[1]; }
+          else if (k === 'SMask') e.mascara = v ? ultimaMascara : 1;
+          else if (k === 'BM') e.fusion = MODOS_FUSION[v] || 0;
         }
         break;
       case OPS.setFillRGBColor: e.relleno = { rgb: hexARgb(a[0]) }; break;
@@ -582,8 +637,8 @@ function atributosDe(e, { rellena, traza, regla }) {
   if (rellena && e.relleno.rgb) l.push(colorAi(e.relleno.rgb) + ' Xa');
   l.push('0 R');
   if (traza && e.trazo.rgb) l.push(colorAi(e.trazo.rgb) + ' XA');
-  const opacidad = Math.min(rellena ? e.opacidadRelleno : 1, traza ? e.opacidadTrazo : 1);
-  l.push('0 ' + n(opacidad) + ' 0 0 0 Xy');
+  const opacidad = Math.min(rellena ? e.opacidadRelleno : 1, traza ? e.opacidadTrazo : 1) * opacidadDeMascara(e);
+  l.push(fusionDe(e) + ' ' + n(opacidad) + ' 0 0 0 Xy');
   const grosor = e.grosor * escalaDe(e.ctm);
   const [guiones, fase] = e.guiones;
   l.push(e.extremo + ' J ' + e.union + ' j ' + n(grosor || 0.01) + ' w ' + n(e.inglete) + ' M [' + guiones.map((g) => n(g * escalaDe(e.ctm))).join(' ') + ']' + n(fase) + ' d');
@@ -772,8 +827,10 @@ function letras(glifos, e, texto, pagina, degradados, textos) {
 
 function nombreDeFuente(fuente) {
   // pdf.js puede dejar el prefijo de subconjunto ("ABCDEF+Nombre").
-  const nombre = String(fuente.name || '').replace(/^[A-Z]{6}\+/, '');
-  return /^[\x21-\x7e]+$/.test(nombre) && !/^(g_d|Helvetica|Times|Courier|Symbol|ZapfDingbats)/.test(nombre) ? nombre : null;
+  // Con espacios también ("Barcelona 2013 By HD": así se llama de verdad esa
+  // fuente, e Illustrator la busca con ese nombre); "#20" es un espacio del PDF.
+  const nombre = String(fuente.name || '').replace(/^[A-Z]{6}\+/, '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).trim();
+  return /^[\x21-\x7e][\x20-\x7e]*$/.test(nombre) && !/^(g_d|Helvetica|Times|Courier|Symbol|ZapfDingbats)/.test(nombre) ? nombre : null;
 }
 
 function textoEditable(glifos, e, texto, fuente, mf, textos) {
@@ -812,7 +869,7 @@ function textoEditable(glifos, e, texto, fuente, mf, textos) {
     .map(([u, v]) => aplicar(multiplicar(m2, [e.cuerpo * escala, 0, 0, e.cuerpo * escala, 0, 0]), u, v));
   const lineasTexto = [
     '/AI11Text :', '0 /FreeUndo ,', '0 /FrameIndex ,', historia + ' /StoryIndex ,', '2 /TextAntialiasing ,', ';', '',
-    '0 ' + n(Math.min(rellena ? e.opacidadRelleno : 1, traza ? e.opacidadTrazo : 1)) + ' 0 0 0 Xy',
+    fusionDe(e) + ' ' + n(Math.min(rellena ? e.opacidadRelleno : 1, traza ? e.opacidadTrazo : 1) * opacidadDeMascara(e)) + ' 0 0 0 Xy',
     '0 J 0 j 1 w 10 M []0 d', '0 XR', '0 0 Xd', '6 () XW',
   ];
   lineasTexto.caja = { x0: Math.min(...esquinas.map((p) => p[0])), y0: Math.min(...esquinas.map((p) => p[1])), x1: Math.max(...esquinas.map((p) => p[0])), y1: Math.max(...esquinas.map((p) => p[1])) };
