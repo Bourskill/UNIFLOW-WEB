@@ -363,24 +363,19 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
     }
     // Un grupo con opacidad (Transparencia de un grupo en Illustrator): el PDF
     // pone la opacidad afuera y, adentro, la vuelve a 100 % -- se perdía.
-    // Va como grupo de Illustrator con esa opacidad; adentro, cada objeto al 100 %.
+    // Va en cada objeto de adentro (como la máscara de afuera): un grupo de
+    // Illustrator con opacidad propia ("Xy" al final del grupo) hacía que
+    // Illustrator no leyera el archivo y lo abriera como PDF.
     if (fn === OPS.beginGroup) {
-      const g = { nivel: pilaContenedores.length - 1, opacidadRelleno: e.opacidadRelleno, opacidadTrazo: e.opacidadTrazo, conGrupo: false };
+      gruposTransparencia.push({ opacidadRelleno: e.opacidadRelleno, opacidadTrazo: e.opacidadTrazo, mascaraAfuera: e.mascaraAfuera });
       if (e.opacidadRelleno < 1) {
-        const c = [];
-        c.opacidadGrupo = e.opacidadRelleno;
-        pilaContenedores.push(c);
-        g.conGrupo = true;
+        e.mascaraAfuera *= e.opacidadRelleno;
         e.opacidadRelleno = e.opacidadTrazo = 1;
       }
-      gruposTransparencia.push(g);
       continue;
     }
     if (fn === OPS.endGroup && !mascara && gruposTransparencia.length) {
-      const g = gruposTransparencia.pop();
-      if (g.conGrupo) cerrarRecortesHasta(g.nivel);
-      e.opacidadRelleno = g.opacidadRelleno;
-      e.opacidadTrazo = g.opacidadTrazo;
+      Object.assign(e, gruposTransparencia.pop());
       continue;
     }
     if (fn === OPS.endGroup && mascara) {
@@ -713,15 +708,6 @@ function grupoConMascara(c) {
   return l;
 }
 
-// Grupo con opacidad: sus atributos van al FINAL, justo antes de cerrarlo,
-// como en los .ai de Illustrator ("... Xy ... 6 () XW" y "U"). Después del
-// "U" Illustrator no lo lee y abre el archivo como PDF.
-function grupoConOpacidad(c) {
-  const l = ['u', ...c, '0 ' + n(c.opacidadGrupo) + ' 0 0 0 Xy', '0 J 0 j 1 w 10 M []0 d0 XR', '0 0 Xd', '6 () XW', 'U'];
-  l.caja = c.caja;
-  return l;
-}
-
 // Recorte (máscara): q, lo recortado, el trazado de recorte y Q -- como lo
 // escribe Illustrator para un grupo con máscara de recorte. Solo si de
 // verdad recorta: los PDF de logos y diseños traen recortes al borde de su
@@ -729,7 +715,6 @@ function grupoConOpacidad(c) {
 function grupoDeRecorte(c, abiertos) {
   if (c.length === 0) return [];
   if (c.mascara) return grupoConMascara(c);
-  if (c.opacidadGrupo !== undefined) return grupoConOpacidad(c);
   const sobra = () => {
     const l = c.slice();
     l.caja = c.caja;

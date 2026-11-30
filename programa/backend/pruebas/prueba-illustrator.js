@@ -204,15 +204,12 @@ console.log('\n--- Opacidad sola de un grupo (la opacidad afuera, adentro vuelve
   pagina.node.set(PDFName.of('Contents'), ctx.register(ctx.stream('q /A gs /F Do Q 0 0 1 rg 200 10 50 50 re f')));
   const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
   const capa = t.slice(t.indexOf('%AI5_BeginLayer'));
-  const rojo = capa.indexOf(colorAiDe('#ff0000') + ' Xa');
-  const inicio = capa.lastIndexOf('\nu\n', rojo);
-  const fin = capa.indexOf('\nU\n', rojo);
-  const grupo = capa.slice(inicio, fin);
-  comprobar('lo de adentro, en un grupo (rojo y verde, no el azul)', inicio > 0 && grupo.includes(colorAiDe('#00ff00') + ' Xa') && !grupo.includes(colorAiDe('#0000ff') + ' Xa'));
-  // Al final del grupo, ANTES de su "U" (después, Illustrator abre el archivo como PDF).
-  comprobar('el grupo con opacidad 30 % (al final, antes de cerrarlo, como Illustrator)', grupo.endsWith('\n0 0.3 0 0 0 Xy\n0 J 0 j 1 w 10 M []0 d0 XR\n0 0 Xd\n6 () XW') && !capa.slice(fin, fin + 12).includes('Xy'));
-  comprobar('cada objeto, al 100 % (no 30 % dos veces)', !/0 0\.09 0 0 0 Xy/.test(capa) && (grupo.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
-  comprobar('lo de después, normal', /\n0 1 0 0 0 Xy\n/.test(capa.slice(capa.indexOf(colorAiDe('#0000ff') + ' Xa'))));
+  const despues = (hex) => capa.slice(capa.indexOf(colorAiDe(hex) + ' Xa')).split('\n').find((l) => l.endsWith(' Xy'));
+  // En cada objeto: un grupo con opacidad propia ("Xy" al final del grupo,
+  // antes o después de su "U") hacía que Illustrator abriera el archivo como PDF.
+  comprobar('lo de adentro, al 30 % cada objeto (rojo y verde)', despues('#ff0000') === '0 0.3 0 0 0 Xy' && despues('#00ff00') === '0 0.3 0 0 0 Xy');
+  comprobar('sin opacidad de grupo (Illustrator no lee el archivo)', !/\n[0-9]+ [0-9.]+ 0 0 0 Xy\n0 J 0 j 1 w 10 M \[\]0 d0 XR\n0 0 Xd\n6 \(\) XW\n/.test(capa));
+  comprobar('lo de después, normal', despues('#0000ff') === '0 1 0 0 0 Xy');
 }
 
 console.log('\n--- Arte original de Illustrator (efectos vivos) ---');
