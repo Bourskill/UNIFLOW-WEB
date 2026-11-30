@@ -297,6 +297,7 @@ function estadoInicial(base) {
     // Máscara de opacidad (SMask) y modo de fusión: los de este nivel y lo
     // que traen los grupos de afuera (un PDF incrustado adentro de otro).
     mascara: 1, mascaraAfuera: 1, fusion: 0, fusionAfuera: 0,
+    nivelMascara: null, // contenedor del grupo con máscara de opacidad abierto en este nivel
   };
 }
 
@@ -339,12 +340,13 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
   let saltar = 0; // > 0: adentro de un arte reemplazado por su original
   // Máscara de opacidad (SMask): pdf.js entrega su dibujo como un grupo
   // marcado `smask`, antes del gs que la activa. Ese dibujo NO es arte (era
-  // el rectángulo negro que tapaba el diseño): se saltea, y de él se saca
-  // cuánto deja ver (su luminosidad: blanco = todo, negro = nada). Lo
-  // enmascarado va con esa opacidad -- se ve igual que la máscara pareja de
-  // "transparentar un poco", aunque en Illustrator no queda como máscara.
-  let mascara = null; // { L, alfa, nivel } mientras se lee el dibujo de una máscara
-  let ultimaMascara = 1;
+  // el rectángulo negro que tapaba el diseño): se guarda aparte y, con el gs,
+  // lo enmascarado va en un grupo con ESA máscara de opacidad de Illustrator
+  // (Transparencia > máscara, editable). Si la máscara trae algo que no se
+  // puede escribir así (una imagen), lo enmascarado va con la opacidad que
+  // deja ver la máscara (su luminosidad: blanco = todo, negro = nada).
+  let mascara = null; // { L, alfa, nivel, lineas, caja, imagen } mientras se lee el dibujo de una máscara
+  let ultimaMascara = null;
   for (let i = 0; i < lista.fnArray.length; i++) {
     const fn = lista.fnArray[i];
     const a = lista.argsArray[i];
@@ -353,24 +355,37 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
       else {
         const s = a[0].smask;
         const alfa = s.subtype === 'Alpha';
-        mascara = { L: alfa ? 0 : luminancia(s.backdrop ? hexARgb(s.backdrop) : [0, 0, 0]), alfa, nivel: 1 };
+        const fondo = alfa ? 0 : luminancia(s.backdrop ? hexARgb(s.backdrop) : [0, 0, 0]);
+        mascara = { L: fondo, fondo, alfa, nivel: 1, lineas: [], caja: null, imagen: false };
       }
       continue;
     }
     if (fn === OPS.endGroup && mascara) {
       if (--mascara.nivel === 0) {
-        ultimaMascara = Math.min(1, Math.max(0, mascara.L));
+        mascara.L = Math.min(1, Math.max(0, mascara.L));
+        ultimaMascara = mascara;
         mascara = null;
       }
       continue;
     }
     if (mascara && (fn === OPS.constructPath || fn === OPS.paintImageXObject || fn === OPS.paintInlineImageXObject ||
         fn === OPS.paintImageMaskXObject || fn === OPS.showText || fn === OPS.showSpacedText)) {
-      // Lo que pinta la máscara: suma a su luminosidad (o a su cobertura, si es de alfa).
+      // Lo que pinta la máscara: su dibujo (para Illustrator) y cuánto suma a
+      // su luminosidad (o a su cobertura, si es de alfa).
       if (fn === OPS.constructPath && PINTURAS[a[0]]?.relleno) {
         const op = e.opacidadRelleno;
         mascara.L = mascara.L * (1 - op) + (mascara.alfa ? 1 : luminancia(e.relleno.rgb)) * op;
       }
+      if (fn === OPS.constructPath && a[0] !== OPS.endPath) {
+        // De alfa: Illustrator solo tiene máscaras de luminosidad; lo que
+        // cubre va en blanco (deja ver), con su misma opacidad.
+        const em = mascara.alfa ? { ...e, relleno: { rgb: [1, 1, 1] }, trazo: { rgb: [1, 1, 1] } } : e;
+        const obj = objetoCamino(caminoDesde(a[1]?.[0], e.ctm), a[0], { ...em, mascara: 1, mascaraAfuera: 1, fusion: 0, fusionAfuera: 0 }, degradados);
+        if (obj) {
+          mascara.lineas.push(...obj);
+          mascara.caja = unirCajas(mascara.caja, obj.caja);
+        }
+      } else if (fn !== OPS.constructPath) mascara.imagen = true;
       if (fn === OPS.constructPath) recortePendiente = null;
       continue;
     }
@@ -421,6 +436,7 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
         e.mascara = 1;
         e.fusionAfuera = fusionDe(e);
         e.fusion = 0;
+        e.nivelMascara = null; // la de afuera se cierra afuera
         break;
       case OPS.paintFormXObjectEnd: {
         const anterior = pila.pop();
@@ -442,7 +458,18 @@ function traducirPagina(lista, pagina, base, degradados, imagenes, textos, nativ
           else if (k === 'ML') e.inglete = v;
           else if (k === 'D') e.guiones = [Array.from(v[0] || []), v[1] || 0];
           else if (k === 'Font') { e.fuente = v[0]; e.cuerpo = v[1]; }
-          else if (k === 'SMask') e.mascara = v ? ultimaMascara : 1;
+          else if (k === 'SMask') {
+            // Una máscara nueva (o "sin máscara") cierra la que estaba abierta en este nivel.
+            if (e.nivelMascara != null) { cerrarRecortesHasta(e.nivelMascara); e.nivelMascara = null; }
+            e.mascara = 1;
+            const m = v ? ultimaMascara : null;
+            if (m && m.lineas.length && !m.imagen) {
+              const c = [];
+              c.mascara = m;
+              e.nivelMascara = pilaContenedores.length - 1;
+              pilaContenedores.push(c);
+            } else if (m) e.mascara = m.L;
+          }
           else if (k === 'BM') e.fusion = MODOS_FUSION[v] || 0;
         }
         break;
@@ -646,12 +673,30 @@ function atributosDe(e, { rellena, traza, regla }) {
   return l;
 }
 
+// Máscara de opacidad: el grupo y, en su diccionario, el dibujo de la máscara
+// (comentado con "%_", adentro de X= ... X+), como lo guarda Illustrator.
+// "Recortar" prendido si el fondo de la máscara es oscuro: afuera de su
+// dibujo no se ve nada, igual que en el PDF.
+function grupoConMascara(c) {
+  const m = c.mascara;
+  const dibujo = [];
+  for (const x of m.lineas) for (const l of String(x).split(/\r\n|\r|\n/)) dibujo.push('%_' + l);
+  const l = ['u', ...c, 'U',
+    '%_/ArtDictionary :', '%_/Mask :', '%_0 /Bool (Disabled) ,', '%_0 /Bool (Inverted) ,',
+    '%_' + (m.fondo < 0.5 ? 1 : 0) + ' /Bool (Clipping) ,',
+    '%_X=', '%_0 Ae', '%_u', ...dibujo, '%_U', '%_9 () XW', '%_X+',
+    '%_ (Art) ,', '%_1 /Bool (Linked) ,', '%_; (AI9_Mask) ,', '%_;', '%_'];
+  l.caja = m.fondo < 0.5 && c.caja && m.caja ? intersecarCajas(c.caja, m.caja) : c.caja;
+  return l;
+}
+
 // Recorte (máscara): q, lo recortado, el trazado de recorte y Q -- como lo
 // escribe Illustrator para un grupo con máscara de recorte. Solo si de
 // verdad recorta: los PDF de logos y diseños traen recortes al borde de su
 // página que no cortan nada, y cada uno sería una máscara de más.
 function grupoDeRecorte(c, abiertos) {
   if (c.length === 0) return [];
+  if (c.mascara) return grupoConMascara(c);
   const sobra = () => {
     const l = c.slice();
     l.caja = c.caja;

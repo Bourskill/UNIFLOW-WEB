@@ -177,9 +177,16 @@ console.log('\n--- Máscara de opacidad y modo Multiplicar (la trama de la OP 80
   pagina.node.set(PDFName.of('Contents'), contenido);
   const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
   const capa = t.slice(t.indexOf('%AI5_BeginLayer'));
-  comprobar('el dibujo de la máscara no aparece como arte (antes: un rectángulo negro encima)', !capa.includes(colorAiDe('#000000') + ' Xa') && !capa.includes(colorAiDe('#ffffff') + ' Xa'));
-  comprobar('lo enmascarado: en Multiplicar y con la opacidad que deja la máscara', /\n1 0\.25 0 0 0 Xy\n/.test(capa) && capa.includes(colorAiDe('#ff0000') + ' Xa'));
-  comprobar('lo de antes y lo de después, normales', (capa.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
+  // El dibujo de la máscara va SOLO adentro de su diccionario (comentado), no como arte.
+  const arte = capa.split('\n').filter((l) => !l.startsWith('%_')).join('\n');
+  const dic = capa.slice(capa.indexOf('%_/Mask :'), capa.indexOf('(AI9_Mask)'));
+  const rojo = arte.indexOf(colorAiDe('#ff0000') + ' Xa');
+  comprobar('el dibujo de la máscara no aparece como arte (antes: un rectángulo negro encima)', !arte.includes('0 0 0 1 0 0 0 Xa') && !arte.includes('0 0 0 0 1 1 1 Xa'));
+  comprobar('lo enmascarado: en Multiplicar, opacidad 100 %, en un grupo con máscara de opacidad', /\n1 1 0 0 0 Xy\n/.test(arte) && rojo > 0 && capa.includes('(AI9_Mask)'));
+  comprobar('la máscara de Illustrator: negro y encima blanco al 25 %, recortando', dic.includes('%_0 0 0 1 0 0 0 Xa') && dic.includes('%_0 0 0 0 1 1 1 Xa') && /%_0 0\.25 0 0 0 Xy/.test(dic) && dic.includes('%_1 /Bool (Clipping)'));
+  const grupo = arte.slice(arte.lastIndexOf('\nu\n', rojo), arte.indexOf('\nU\n', rojo));
+  comprobar('el grupo enmascarado tiene solo lo rojo (no el fondo azul ni lo verde)', grupo.includes(colorAiDe('#ff0000')) && !grupo.includes(colorAiDe('#0000ff') + ' Xa') && !grupo.includes(colorAiDe('#00ff00') + ' Xa'));
+  comprobar('lo de antes y lo de después, normales', (arte.match(/\n0 1 0 0 0 Xy\n/g) || []).length === 2);
 }
 
 console.log('\n--- Arte original de Illustrator (efectos vivos) ---');
