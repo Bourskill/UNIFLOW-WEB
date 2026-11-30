@@ -827,10 +827,12 @@ function letras(glifos, e, texto, pagina, degradados, textos) {
 
 function nombreDeFuente(fuente) {
   // pdf.js puede dejar el prefijo de subconjunto ("ABCDEF+Nombre").
-  // Con espacios también ("Barcelona 2013 By HD": así se llama de verdad esa
-  // fuente, e Illustrator la busca con ese nombre); "#20" es un espacio del PDF.
-  const nombre = String(fuente.name || '').replace(/^[A-Z]{6}\+/, '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).trim();
-  return /^[\x21-\x7e][\x20-\x7e]*$/.test(nombre) && !/^(g_d|Helvetica|Times|Courier|Symbol|ZapfDingbats)/.test(nombre) ? nombre : null;
+  // Con espacios ("Barcelona 2013 By HD"): Adobe la conoce con guiones en su
+  // lugar ("Barcelona-2013-By-HD", así figura en su lista de fuentes); con
+  // espacios Illustrator no la encuentra. "#20" es un espacio del PDF.
+  const nombre = String(fuente.name || '').replace(/^[A-Z]{6}\+/, '').replace(/#([0-9a-fA-F]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)))
+    .trim().replace(/\s+/g, '-');
+  return /^[\x21-\x7e]+$/.test(nombre) && !/^(g_d|Helvetica|Times|Courier|Symbol|ZapfDingbats)/.test(nombre) ? nombre : null;
 }
 
 function textoEditable(glifos, e, texto, fuente, mf, textos) {

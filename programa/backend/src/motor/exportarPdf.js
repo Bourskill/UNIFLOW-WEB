@@ -619,10 +619,13 @@ export function operadoresDeRelleno(pdf, pagina, fondo, anchoCm, altoCm, aPt) {
 // La fuente con su nombre REAL (el PostScript de la propia fuente): pdf-lib
 // por defecto le agrega un número ("BeloidGothic-Regular-7572") y entonces
 // Illustrator la pide como si fuera otra fuente, aunque esté instalada.
+export const nombreAdobe = (ps) => (ps ? String(ps).trim().replace(/\s+/g, '-') : ps);
 async function incrustarFuente(pdf, bytes) {
   let nombre;
   try {
-    nombre = fontkit.create(bytes).postscriptName || undefined;
+    // Con espacios ("Barcelona 2013 By HD"), Adobe la conoce con guiones
+    // ("Barcelona-2013-By-HD"): con espacios, Illustrator no la encuentra.
+    nombre = nombreAdobe(fontkit.create(bytes).postscriptName) || undefined;
   } catch {
     nombre = undefined;
   }

@@ -135,6 +135,28 @@ console.log('\n--- Fuente con espacios en su nombre (la OP 8003: "Barcelona 2013
   pdf.addPage([300, 200]).drawText('PEREZ 10', { x: 20, y: 80, size: 30, font: f });
   const t = textoDePartes(await documentoAiDePdf(await pdf.save()));
   comprobar('el texto sigue editable (no se pasa a contornos)', (t.slice(t.indexOf('%AI5_BeginLayer')).match(/\/AI11Text :/g) || []).length === 1);
+  // El documento de texto (ASCII85): la fuente con el nombre que le da Adobe.
+  const desde = t.indexOf('/AI11TextDocument : /ASCII85Decode ,');
+  let a85 = '';
+  for (const l of t.slice(desde).split('\n').slice(1)) { if (!l.startsWith('%')) break; a85 += l.slice(1); if (l.includes('~>')) break; }
+  a85 = a85.replace(/^%_/, '').replace(/~>.*$/, '').replace(/\s/g, '');
+  const bytes = [];
+  for (let i = 0; i < a85.length;) {
+    if (a85[i] === 'z') { bytes.push(0, 0, 0, 0); i++; continue; }
+    const grupo = a85.slice(i, i + 5); i += 5;
+    const pad = 5 - grupo.length;
+    let v = 0;
+    for (const c of grupo.padEnd(5, 'u')) v = v * 85 + (c.charCodeAt(0) - 33);
+    bytes.push(...[v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255].slice(0, 4 - pad));
+  }
+  const doc = Buffer.from(bytes).toString('latin1');
+  const utf16 = (s) => Buffer.from(s, 'utf16le').swap16().toString('latin1');
+  comprobar('la fuente va como la conoce Illustrator: con guiones en vez de espacios ("Barcelona-2013-By-HD")',
+    doc.includes(utf16('Mi-Fuente-2013-By-HD')) && !doc.includes(utf16('Mi Fuente 2013')), doc.length + ' bytes');
+}
+{
+  const { nombreAdobe } = await import('../src/motor/exportarPdf.js');
+  comprobar('en el PDF también va con guiones', nombreAdobe('Barcelona 2013 By HD') === 'Barcelona-2013-By-HD' && nombreAdobe('Roboto-Bold') === 'Roboto-Bold');
 }
 
 console.log('\n--- Máscara de opacidad y modo Multiplicar (la trama de la OP 8003) ---');
